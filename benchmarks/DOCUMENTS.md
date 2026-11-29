@@ -357,7 +357,7 @@ python benchmarks/document_inputs.py "$output" \
 逐样本输出和汇总见评测目录中的 `results.json`。独立发行回归使用生成的多页纯图像 PDF 验证端到端识别。
 ## 中文票据字段
 
-CLI 的 `--invoice-fields` 在一次识别中输出编号、金额和日期。图片返回 `{ "regions": [...], "fields": {...} }`，批处理中还有 `image` 标识输入。PDF 的字段放在各自的 `pages[].fields`，适用于扫描 PDF 和 `--prefer-pdf-text-layer`。所有字段值为字符串，例如 `"00123456"` 和 `"123.45"`，无可提取字段时返回空对象。
+从 v0.9.0 起，CLI 的 `--invoice-fields` 在一次识别中输出编号、金额和日期。图片返回 `{ "regions": [...], "fields": {...} }`，批处理中还有 `image` 标识输入。PDF 的字段放在各自的 `pages[].fields`，适用于扫描 PDF 和 `--prefer-pdf-text-layer`。所有字段值为字符串，例如 `"00123456"` 和 `"123.45"`，无可提取字段时返回空对象。
 
 ```sh
 ./moonglyph-ocr --preset form --invoice-fields receipt.jpg
@@ -366,6 +366,16 @@ CLI 的 `--invoice-fields` 在一次识别中输出编号、金额和日期。�
 ```
 
 MoonBit SDK 可使用 `@browser.extract_invoice_fields` 或 `@invoice.extract_fields` 得到同样的字段名和字符串值。需要类型化键时可分别调用以下各接口。
+
+用 v0.9.0 候选 CLI 重新处理 SIBR 的 240 张医疗票据，239 张成功页的字段与独立 MoonBit JS 应用逐页一致，另一张超过图像像素上限并返回批次错误记录。CLI 直接输出的编号、合计和日期分别完整匹配 33 / 52、28 / 68 和 6 / 12，和下文默认 Tiny 模型的评分一致。
+
+```sh
+mkdir -p .assets/sibr-cli
+./moonglyph-ocr --preset form --invoice-fields --batch .assets/sibr-tiny/paths.json \
+  > .assets/sibr-cli/ocr.ndjson || test "$?" -eq 1
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-cli --dates \
+  --fields-ndjson .assets/sibr-cli/ocr.ndjson
+```
 
 MoonBit 应用可以将 `Engine::recognize` 的结果或单页 PDF 的 `page.regions` 交给 `@browser.extract_invoice_identifiers`。返回 `Map[@invoice.Field, String]`，例如用 `fields.get(@invoice.InvoiceNumber)` 读取发票号码。已有行文本和坐标时，也可在 Native、JS 或 Wasm GC 中直接调用 `@invoice.extract`。 [应用接入](../README.md#moonbit)
 
