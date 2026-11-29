@@ -24,12 +24,12 @@ for file in "$2" "$3"; do
   fi
 done
 
-stage=$(mktemp -d -- "$(dirname -- "$output")/.moonbitocr-web.XXXXXXXX")
+stage=$(mktemp -d -- "$(dirname -- "$output")/.moonglyph-ocr-web.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 bundle=$stage/bundle
 mkdir -m 755 -- "$bundle" "$bundle/models"
-for name in vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
+for name in browser.mjs vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
   if [ ! -s "$build/$name" ]; then
     echo "Incomplete web build: $build/$name" >&2
     exit 2
@@ -45,7 +45,8 @@ From the extracted directory, run python3 -m http.server 8000 --bind 127.0.0.1
 and open http://127.0.0.1:8000/. The page and its OCR models are served locally.
 Choose an image and the Fast or Document preset, then click Recognize.
 
-For SDK integration, see demo.mjs and licenses/THIRD_PARTY.md.
+For SDK integration, import createBrowserOcr from browser.mjs.
+See demo.mjs and licenses/THIRD_PARTY.md.
 README
 chmod 644 -- "$bundle/README.txt"
 (cd "$bundle" && sha256sum -- ./*.mjs ./*.wasm ./models/*.ort > SHA256SUMS)

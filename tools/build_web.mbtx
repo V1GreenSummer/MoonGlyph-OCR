@@ -38,7 +38,7 @@ async fn main {
       raise MissingAsset(path)
     }
   }
-  for path in ["moon.mod", "web/ocr.mjs", "web/onnx-metadata.mjs"] {
+  for path in ["moon.mod", "web/browser.mjs", "web/ocr.mjs", "web/onnx-metadata.mjs"] {
     if !@fs.path_exists(path) || !@fs.is_file(path) {
       raise MissingAsset(path)
     }
@@ -73,6 +73,7 @@ async fn main {
   )
   let files = [
     (stage + "/target/js/release/build/web/web.js", "vision.mjs"),
+    ("web/browser.mjs", "browser.mjs"),
     ("web/ocr.mjs", "ocr.mjs"),
     ("web/onnx-metadata.mjs", "onnx-metadata.mjs"),
   ]

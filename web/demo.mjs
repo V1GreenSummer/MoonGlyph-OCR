@@ -1,8 +1,4 @@
-import * as core from "./vision.mjs";
-import * as runtime from "./ort.wasm.min.mjs";
-import { createOcr } from "./ocr.mjs";
-
-runtime.env.wasm.numThreads = 1;
+import { createBrowserOcr } from "./browser.mjs";
 
 const form = document.querySelector("form");
 const input = form.elements.namedItem("image");
@@ -27,11 +23,7 @@ form.addEventListener("submit", async (event) => {
       activePreset = undefined;
       await previous?.close();
       status.textContent = "Loading OCR models…";
-      active = await createOcr({
-        core, runtime, preset,
-        detector: new URL("./models/PP-OCRv6_det_tiny.ort", import.meta.url),
-        recognizer: new URL("./models/PP-OCRv6_rec_tiny.ort", import.meta.url),
-      });
+      active = await createBrowserOcr({ preset });
       activePreset = preset;
     }
     status.textContent = "Recognizing…";
