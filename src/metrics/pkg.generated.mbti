@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbit-ocr/ocr/metrics"
+package "V1GreenSummer/moonglyph-ocr/metrics"
 
 import {
-  "moonbit-ocr/ocr",
+  "V1GreenSummer/moonglyph-ocr",
 }
 
 // Values

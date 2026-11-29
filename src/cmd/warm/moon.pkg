@@ -1,6 +1,6 @@
 import {
-  "moonbit-ocr/ocr/neural",
-  "moonbit-ocr/ocr/vision",
+  "V1GreenSummer/moonglyph-ocr/neural",
+  "V1GreenSummer/moonglyph-ocr/vision",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",

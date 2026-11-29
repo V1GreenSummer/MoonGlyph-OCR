@@ -5,9 +5,9 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/x/fs",
-  "moonbit-ocr/ocr/metrics",
-  "moonbit-ocr/ocr/vision",
-  "moonbit-ocr/ocr",
+  "V1GreenSummer/moonglyph-ocr/metrics",
+  "V1GreenSummer/moonglyph-ocr/vision",
+  "V1GreenSummer/moonglyph-ocr" @ocr,
 }
 
 pkgtype(kind: "executable")

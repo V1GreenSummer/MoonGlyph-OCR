@@ -1,7 +1,7 @@
 import {
-  "moonbit-ocr/ocr" @pipeline,
-  "moonbit-ocr/ocr/neural",
-  "moonbit-ocr/ocr/vision",
+  "V1GreenSummer/moonglyph-ocr" @pipeline,
+  "V1GreenSummer/moonglyph-ocr/neural",
+  "V1GreenSummer/moonglyph-ocr/vision",
   "moonbitlang/core/async/fs" @async_fs,
   "moonbitlang/core/async/io",
   "moonbitlang/core/async/stdio",

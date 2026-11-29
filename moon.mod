@@ -1,4 +1,4 @@
-name = "moonbit-ocr/ocr"
+name = "V1GreenSummer/moonglyph-ocr"
 
 version = "0.1.0"
 

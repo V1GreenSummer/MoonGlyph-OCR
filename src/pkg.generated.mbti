@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbit-ocr/ocr"
+package "V1GreenSummer/moonglyph-ocr"
 
 import {
   "moonbitlang/core/debug",

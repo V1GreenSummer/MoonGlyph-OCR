@@ -1,7 +1,7 @@
 import {
   "mizchi/image",
-  "moonbit-ocr/ocr",
-  "moonbit-ocr/ocr/vision",
+  "V1GreenSummer/moonglyph-ocr" @ocr,
+  "V1GreenSummer/moonglyph-ocr/vision",
 }
 
 pkgtype(kind: "foreign_library")

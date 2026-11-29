@@ -3,8 +3,8 @@ import {
   "HuLunTunTao/moon-ort/src/session",
   "HuLunTunTao/moon-ort/src/tensor",
   "mizchi/image",
-  "moonbit-ocr/ocr",
-  "moonbit-ocr/ocr/vision",
+  "V1GreenSummer/moonglyph-ocr" @ocr,
+  "V1GreenSummer/moonglyph-ocr/vision",
 }
 
 supported_targets = "native"

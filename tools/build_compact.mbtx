@@ -38,7 +38,7 @@ async fn main {
   }
   guard @fs.is_file("moon.mod") &&
     @fs.is_file("tools/moon-ort-0.1.1-compact.patch") else {
-    raise InvalidDestination("run from the MoonBitOCR project root")
+    raise InvalidDestination("run from the MoonGlyph OCR project root")
   }
   let output = if destination.has_prefix("/") {
     destination
@@ -84,7 +84,7 @@ async fn main {
     "members = [\"./app\", \"./ort\"]\n",
   )
   run("moon", ["build", "--release", "--target", "native"], cwd=output + "/app")
-  let executable = output + "/_build/native/release/build/moonbit-ocr/ocr/cmd/ocr/ocr.exe"
+  let executable = output + "/_build/native/release/build/V1GreenSummer/moonglyph-ocr/cmd/ocr/ocr.exe"
   if !@fs.is_file(executable) {
     raise MissingBinary(executable)
   }

@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "moonbit-ocr/ocr/vision"
+package "V1GreenSummer/moonglyph-ocr/vision"
 
 import {
   "mizchi/image",
-  "moonbit-ocr/ocr",
+  "V1GreenSummer/moonglyph-ocr",
   "moonbitlang/core/json",
 }
 
