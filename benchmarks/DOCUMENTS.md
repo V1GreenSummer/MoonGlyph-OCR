@@ -40,6 +40,8 @@ done
 
 另抽查 Ubuntu 附带的 Shared MIME-info 2.4-4 规范、Fontconfig 2.15.0 用户手册、foo2zjs 驱动手册和 Arphic UMing 字体对比文档各前两页。前三份的六页直接读取文字，字体对比文档的两页带裁剪和绘图，使用 OCR。八页均返回了文字。
 
+同样的配置在下节八页真实扫描件上交替测了三轮。纯 OCR 和优先文字层的整份中位耗时分别为 20.76 秒和 20.79 秒，逐页文字和尺寸一致。用下节生成的 `scans.pdf` 替换命令中的 `mixed.pdf` 即可复跑。
+
 ```sh
 MOONBIT_OCR_PDF_COMPARE_TEXT_LAYER=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=640 \
   node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" \
