@@ -50,6 +50,8 @@
 
 英文沿用上节的 12 份确认文档，中文使用 XFUND 偶数索引的 25 张验证表单。中文有一张渐进式 JPEG，PaddleOCR 的底层解码器提示数据段提前结束并返回识别结果，MoonGlyph 返回解码错误。这一页留在主表评分中。只看均能解码的 24 张中文表单，完整字符错误率分别为 45.32% 和 38.88%。整页指标同时反映识别和拼接顺序。
 
+保持 MoonGlyph 的 Tiny 检测器和文档预设，改用发行页提供的 Small 识别器后，英文整页字符错误率从 15.43% 降到 14.85%，中文从 47.47% 降到 47.20%。37 页批次用时从 49.26 秒增至 100.47 秒，最大 RSS 从 296,832 KiB 增至 318,632 KiB。使用同一批图时，单独切换识别器对中文整页结果的收益较小。这项用时对照包含两套 MoonGlyph 配置相同的一页解码错误。 [Small 识别器下载](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases/tag/v0.6.0)
+
 冷请求从进程启动计到收到结果，权重已下载。固定取合并清单中索引 0、4、8、12、20、30 的图，每图对每一方测三次，交替运行，先取每张图的中位数再求和。驻留测试使用相同的 6 张图，每轮各启动一个进程，先处理一次首图预热，再计量相邻 JSON 结果的到达间隔。两项均为单机测量。
 
 按文末命令准备英文确认集和 XFUND 权重，对中文验证集加 `--xfund-phase 0` 输出到 `.assets/release-zh-even`。下面合并两份清单并校验 PaddleOCR 的模型归档。
@@ -105,6 +107,8 @@ NATIVE=./moonglyph-ocr-linux-x86_64/moonglyph-ocr
   --resident --core 2 --no-mkldnn --detector-dir "$models/PP-OCRv6_tiny_det_infer" \
   --recognizer-dir "$models/PP-OCRv6_tiny_rec_infer" > "$out/resident.ndjson"
 ```
+
+复测 Small 时，为上面的 MoonGlyph 批处理添加 `--recognizer-model ./PP-OCRv6_rec_small.onnx`，将日志作为第三种配置传给评分器。
 
 ## HierText 全量回归
 
