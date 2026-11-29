@@ -134,28 +134,53 @@ def run_ocr(ocr, recognizer, output, dataset, references):
     return time.monotonic() - started
 
 
-def score(references, records, predictions=None, measure_presence=True):
+def numeric_tokens(line):
+    """Find decimal OCR tokens without joining digits across a space boundary."""
+    pattern = r"(?<![0-9.,])[-−]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\.[0-9]{1,2}(?![0-9.,])"
+    for token in re.findall(pattern, unicodedata.normalize("NFKC", line)):
+        yield Decimal(token.replace(",", "").replace("−", "-"))
+
+
+def score(references, records, predictions=None, totals=False):
     result = defaultdict(Counter)
     for name, expected in references.items():
         lines = records[name].get("regions", [])
         fields = extract(lines) if predictions is None else predictions[name]
-        text = [normalized(line["text"]) for line in lines]
+        text = [line["text"] for line in lines]
+        amounts = {value for line in text for value in numeric_tokens(line)} if totals else set()
         for field, value in expected.items():
             count = result[field]
             count["reference"] += 1
-            value_in_ocr = False
-            if measure_presence:
+            if totals:
+                value_in_ocr = Decimal(value) in amounts
+                count["decimal_in_ocr"] += value_in_ocr
+            else:
                 pattern = r"(?<![0-9])" + re.escape(value) + r"(?![0-9])"
-                value_in_ocr = any(re.search(pattern, line) for line in text)
+                value_in_ocr = any(re.search(pattern, normalized(line)) for line in text)
                 count["value_in_ocr"] += value_in_ocr
             actual = fields.get(field)
             outcome = "missing" if actual is None else "exact" if actual == value else "incorrect"
             count[outcome] += 1
             if value_in_ocr:
-                count[f"{outcome}_when_value_in_ocr"] += 1
+                evidence = "decimal" if totals else "value"
+                count[f"{outcome}_when_{evidence}_in_ocr"] += 1
         for field in fields.keys() - expected.keys():
             result[field]["unscored_prediction"] += 1
     return result
+
+
+def read_predictions(path, references, totals):
+    with path.open(encoding="utf-8") as source:
+        rows = list(map(json.loads, source))
+    predictions = {
+        Path(row["image"]).stem: {
+            field: value for field, value in row["fields"].items() if (field == TOTAL_FIELD) == totals
+        }
+        for row in rows
+    }
+    if len(rows) != len(references) or predictions.keys() != references.keys():
+        raise ValueError("Field predictions do not match the requested SIBR split")
+    return predictions
 
 
 def main():
@@ -168,9 +193,13 @@ def main():
     parser.add_argument("--fields-ndjson", type=Path,
                         help="score external {image, fields} records instead of the Python example")
     parser.add_argument("--totals", action="store_true", help="score numeric invoice totals")
+    parser.add_argument("--verify-fields-ndjson", type=Path,
+                        help="retain only values that agree with these independent predictions")
     args = parser.parse_args()
     if args.totals and not args.fields_ndjson:
         parser.error("--totals requires --fields-ndjson")
+    if args.verify_fields_ndjson and not args.fields_ndjson:
+        parser.error("--verify-fields-ndjson requires --fields-ndjson")
     references, excluded = cases(args.dataset, args.split,
                                  reference_total if args.totals else reference_fields)
     elapsed = None
@@ -185,16 +214,14 @@ def main():
         raise ValueError("OCR results do not match the requested SIBR split")
     predictions = None
     if args.fields_ndjson:
-        with args.fields_ndjson.open(encoding="utf-8") as source:
-            rows_with_fields = list(map(json.loads, source))
-        predictions = {Path(row["image"]).stem: row["fields"] for row in rows_with_fields}
-        if len(rows_with_fields) != len(references) or predictions.keys() != references.keys():
-            raise ValueError("Field predictions do not match the requested SIBR split")
+        predictions = read_predictions(args.fields_ndjson, references, args.totals)
+    if args.verify_fields_ndjson:
+        verified = read_predictions(args.verify_fields_ndjson, references, args.totals)
         predictions = {
-            name: {field: value for field, value in fields.items() if (field == TOTAL_FIELD) == args.totals}
+            name: {field: value for field, value in fields.items() if verified[name].get(field) == value}
             for name, fields in predictions.items()
         }
-    fields = score(references, records, predictions, measure_presence=not args.totals)
+    fields = score(references, records, predictions, totals=args.totals)
     total = sum(fields.values(), Counter())
     print(json.dumps({
         "split": args.split, "images": len(references),

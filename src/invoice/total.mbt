@@ -20,11 +20,17 @@ fn total_label(text : StringView) -> (StringView, Int)? {
 ///|
 fn complete_amount(text : StringView) -> String? {
   let input = text.trim(chars=":")
+  let input = if input.strip_prefix("(") is Some(inner) &&
+    inner.strip_suffix(")") is Some(value) && value.has_suffix("元") {
+    value
+  } else {
+    input
+  }
   let value = input.strip_suffix("元").unwrap_or(input)
   let leading_sign = value.has_prefix("-") || value.has_prefix("−")
   let value = if leading_sign { value[1:] } else { value }
   let has_symbol = value.has_prefix("¥") || value.has_prefix("￥")
-  let value = if has_symbol { value[1:] } else { value }
+  let value = if has_symbol { value[1:].trim_start(chars=":") } else { value }
   let inner_sign = has_symbol && !leading_sign &&
     (value.has_prefix("-") || value.has_prefix("−"))
   let value = if inner_sign { value[1:] } else { value }

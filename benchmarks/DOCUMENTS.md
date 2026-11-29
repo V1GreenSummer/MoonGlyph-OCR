@@ -377,6 +377,11 @@ python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-small --ocr ./moongl
 | --- | ---: | ---: | ---: | ---: |
 | PP-OCRv6 Tiny | 28 / 68 | 36 | 4 | 4 |
 | PP-OCRv6 Small | 32 / 68 | 33 | 3 | 5 |
+| 两模型金额一致才填入 | 27 / 68 | 40 | 1 | 4 |
+
+在 Tiny 的 OCR 正文里，53 个参考金额已作为可识别的小数出现，其中 24 个仍漏提。Small 对应为 60 个和 27 个。该统计只判断页面中是否出现同值小数，可能来自明细行。金额没有出现在正文里、出现在正文里但仍漏提，两类样本可分别用于核对字符识别与字段匹配。
+
+录入应用可以先使用单模型给出候选金额，在误填成本较高的流程中，对同一页分别使用 Tiny 和 Small 提取金额，只用两次完全一致的两位小数字符串自动填入。上述确认集中，该方式将错误值降到 1 个，同时需要两次识别，漏提增加到 40 个。可以把其余页面交给人工核对。
 
 完成上节的 OCR 后，用独立 MoonBit JS 应用生成字段预测，再运行评分。
 
@@ -388,4 +393,7 @@ for model in tiny small; do
   python3 benchmarks/sibr_fields.py .assets/sibr "$result" --totals \
     --fields-ndjson "$result/sdk-fields.ndjson"
 done
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --totals \
+  --fields-ndjson .assets/sibr-tiny/sdk-fields.ndjson \
+  --verify-fields-ndjson .assets/sibr-small/sdk-fields.ndjson
 ```
