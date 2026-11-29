@@ -2,7 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from hashlib import file_digest
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -70,9 +70,12 @@ def tesseract_lines(cases, binary, language, tessdata):
 def casia_cases(parquet_path, directory, offsets, length):
     import pyarrow.parquet as parquet
 
+    digest = sha256()
     with parquet_path.open("rb") as source:
-        if file_digest(source, "sha256").hexdigest() != CASIA_PARQUET_SHA256:
-            raise ValueError("CASIA test parquet does not match the pinned revision")
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != CASIA_PARQUET_SHA256:
+        raise ValueError("CASIA test parquet does not match the pinned revision")
     indices = [row for offset in offsets for row in range(offset, offset + length)]
     cases = []
     start = 0
