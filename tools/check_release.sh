@@ -52,18 +52,18 @@ fi
 test ! -e "$failures/bad-patch"
 grep -F 'exit code 42' "$failures/patch.log"
 
-ocr=$output/compact/_build/native/release/build/moonbit-ocr/ocr/cmd/ocr/ocr.exe
+ocr=$output/compact/_build/native/release/build/V1GreenSummer/moonglyph-ocr/cmd/ocr/ocr.exe
 det=$output/ort-weights/PP-OCRv6_det_tiny.ort
 rec=$output/ort-weights/PP-OCRv6_rec_tiny.ort
 sh tools/package_native.sh "$ocr" "$runtime" "$det" "$rec" \
-  "$output/ort-notices" "$output/moonbitocr-linux-x86_64.tar.gz"
+  "$output/ort-notices" "$output/moonglyph-ocr-linux-x86_64.tar.gz"
 sh tools/package_web.sh "$output/web-build" "$det" "$rec" \
-  "$output/ort-notices" "$output/moonbitocr-web.tar.gz"
+  "$output/ort-notices" "$output/moonglyph-ocr-web.tar.gz"
 
 mkdir -- "$output/native-package" "$output/web-package"
-tar -xzf "$output/moonbitocr-linux-x86_64.tar.gz" -C "$output/native-package"
-tar -xzf "$output/moonbitocr-web.tar.gz" -C "$output/web-package"
-native=$output/native-package/moonbitocr-linux-x86_64
+tar -xzf "$output/moonglyph-ocr-linux-x86_64.tar.gz" -C "$output/native-package"
+tar -xzf "$output/moonglyph-ocr-web.tar.gz" -C "$output/web-package"
+native=$output/native-package/moonglyph-ocr-linux-x86_64
 web=$output/web-package
 (cd "$native" && sha256sum -c SHA256SUMS)
 (cd "$web" && sha256sum -c SHA256SUMS)
@@ -85,21 +85,21 @@ with (output / "oversize.bin").open("wb") as f:
     str(output / "oversize.gif"), str(output / "smoke.png"),
 ]))
 PY
-"$native/moonbitocr" "$output/smoke.png" | grep -F 'Open text 2026'
+"$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
 for preset in fast document; do
-  "$native/moonbitocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
+  "$native/moonglyph-ocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
 done
-if "$native/moonbitocr" "$output/oversize.gif" 2>"$output/oversize-gif.log"; then
+if "$native/moonglyph-ocr" "$output/oversize.gif" 2>"$output/oversize-gif.log"; then
   echo 'Native OCR accepted an oversized GIF' >&2
   exit 1
 fi
 grep -F '4200' "$output/oversize-gif.log"
-if "$native/moonbitocr" < "$output/oversize.bin" 2>"$output/oversize-stdin.log"; then
+if "$native/moonglyph-ocr" < "$output/oversize.bin" 2>"$output/oversize-stdin.log"; then
   echo 'Native OCR accepted an oversized encoded image from stdin' >&2
   exit 1
 fi
 grep -E 'EncodedImageTooLarge|64 MiB' "$output/oversize-stdin.log"
-if "$native/moonbitocr" --batch "$output/batch.json" >"$output/batch.ndjson"; then
+if "$native/moonglyph-ocr" --batch "$output/batch.json" >"$output/batch.ndjson"; then
   echo 'Native OCR returned success for a batch containing an invalid image' >&2
   exit 1
 fi
@@ -114,3 +114,6 @@ assert any("Open text 2026" in region["text"] for region in second["regions"])
 PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin"
+sh tools/build_browser_example.sh "$web" "$output/browser-client"
+node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
+  "$output/browser-client" "$output/smoke.png" 'Open text 2026'

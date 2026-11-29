@@ -37,7 +37,7 @@ for file in "$binary" "$runtime" "$detector" "$recognizer"; do
   fi
 done
 
-stage=$(mktemp -d -- "$(dirname -- "$output")/.moonbitocr-package.XXXXXXXX")
+stage=$(mktemp -d -- "$(dirname -- "$output")/.moonglyph-ocr-package.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -48,7 +48,7 @@ install -m 644 -- "$runtime" "$bundle/libonnxruntime.so"
 install -m 644 -- "$detector" "$bundle/PP-OCRv6_det_tiny.ort"
 install -m 644 -- "$recognizer" "$bundle/PP-OCRv6_rec_tiny.ort"
 sh "$tools/stage_notices.sh" "$bundle" "$licenses" native
-cat > "$bundle/moonbitocr" <<'LAUNCHER'
+cat > "$bundle/moonglyph-ocr" <<'LAUNCHER'
 #!/bin/sh
 set -eu
 bundle=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -57,7 +57,7 @@ export MOONBIT_OCR_PRESET="${MOONBIT_OCR_PRESET:-document}"
 exec "$bundle/ocr-bin" --model "$bundle/libonnxruntime.so" \
   "$bundle/PP-OCRv6_det_tiny.ort" "$bundle/PP-OCRv6_rec_tiny.ort" "$@"
 LAUNCHER
-chmod 755 -- "$bundle/moonbitocr"
+chmod 755 -- "$bundle/moonglyph-ocr"
 versions=$(readelf --version-info "$binary" "$runtime")
 glibc=$(printf '%s\n' "$versions" | grep -Eo 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
 glibcxx=$(printf '%s\n' "$versions" | grep -Eo 'GLIBCXX_[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
@@ -68,15 +68,15 @@ fi
 {
   printf 'Linux x86-64. Required symbols: %s%s.\n\n' "$glibc" "${glibcxx:+, $glibcxx}"
   cat <<'README'
-Run ./moonbitocr image.png --json to recognize an image.
+Run ./moonglyph-ocr image.png --json to recognize an image.
 Add --words to include word rectangles or use --png to draw the boxes.
 
 The Document preset is used by default. For faster OCR on simple images:
-./moonbitocr image.png --preset fast --words
+./moonglyph-ocr image.png --preset fast --words
 
 Each strip spans the full image width. Set MOONBIT_OCR_STRIP_HEIGHT=256 for
 shorter strips, or use MOONBIT_OCR_TILE_SIZE for overlapping square tiles.
-See ./moonbitocr --help for more options.
+See ./moonglyph-ocr --help for more options.
 README
 } > "$bundle/README.txt"
 chmod 644 -- "$bundle/README.txt"

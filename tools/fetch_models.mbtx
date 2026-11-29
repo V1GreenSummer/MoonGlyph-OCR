@@ -81,7 +81,7 @@ async fn ModelAsset::install(self : ModelAsset, directory : String) -> Unit {
   }
   let result = @process.run(
     "mktemp",
-    [directory + "/.moonbit-ocr-model.XXXXXX"],
+    [directory + "/.moonglyph-ocr-model.XXXXXX"],
     stdout=Collect,
     accepted_exit_code=code => code == 0,
   )

@@ -9,7 +9,7 @@ if (!expected) {
 const bundle = resolve(bundlePath);
 const routes = new Map([["/", join(bundle, "index.html")]]);
 for (const name of [
-  "demo.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
+  "demo.mjs", "browser.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
   "models/PP-OCRv6_det_tiny.ort", "models/PP-OCRv6_rec_tiny.ort",
 ]) {
