@@ -4,12 +4,15 @@ import argparse
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 from statistics import median
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageOps
 from rapidfuzz.distance import Levenshtein
 
+from native_cold import measure
 from release_scores import normalize
 
 
@@ -60,6 +63,40 @@ def summary(args):
     print(json.dumps({"native": score(cases, native_text), "browser": score(cases, first_browser_pass)}, indent=2))
 
 
+def native_latency(args):
+    def frames(pages):
+        return [(page["page"], page["width"], page["height"]) for page in pages]
+
+    common = [str(args.native.resolve()), "--preset", "document", "--words", "--json",
+              "--pdf-raster-long-edge", str(args.long_edge)]
+    modes = {"ocr": [], "prefer_text_layer": ["--prefer-pdf-text-layer"]}
+    env = {key: value for key, value in os.environ.items() if not key.startswith("MOONBIT_OCR_")}
+    all_cases = []
+    with TemporaryDirectory(prefix="moonglyph-pdf-") as directory:
+        rss = Path(directory) / "rss.txt"
+        for path in args.pdfs:
+            runs = {mode: [] for mode in modes}
+            outputs = {}
+            for index in range(args.repeats):
+                order = modes if index % 2 == 0 else reversed(modes)
+                for mode in order:
+                    record = measure([*common, *modes[mode], str(path.resolve())], rss, env, args.core)
+                    pages = json.loads(record.pop("text"))["pages"]
+                    if outputs.setdefault(mode, pages) != pages:
+                        raise ValueError(f"{mode} returned different OCR pages between trials")
+                    runs[mode].append(record)
+            ocr, hybrid = outputs["ocr"], outputs["prefer_text_layer"]
+            if frames(ocr) != frames(hybrid):
+                raise ValueError("The two PDF modes returned different page numbers or sizes")
+            all_cases.append({
+                "pdf": str(path), "pages": len(ocr),
+                "identical_pages": sum(a == b for a, b in zip(ocr, hybrid, strict=True)),
+                "median_ms": {mode: median(trial["total_ms"] for trial in runs[mode]) for mode in runs},
+                "trials": runs,
+            })
+    print(json.dumps(all_cases, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -71,13 +108,23 @@ def main():
     report.add_argument("manifest", type=Path)
     report.add_argument("native", type=Path)
     report.add_argument("browser", type=Path)
+    latency = commands.add_parser("native-latency")
+    latency.add_argument("native", type=Path)
+    latency.add_argument("pdfs", type=Path, nargs="+")
+    latency.add_argument("--core", required=True, type=int)
+    latency.add_argument("--repeats", type=int, default=5)
+    latency.add_argument("--long-edge", type=int, default=1600)
     args = parser.parse_args()
     if args.command == "prepare":
         if not 1 <= args.pages_per_language <= 50:
             build.error("pages per language must be between 1 and 50")
         prepare(args)
-    else:
+    elif args.command == "score":
         summary(args)
+    else:
+        if not 1 <= args.repeats <= 30 or not 320 <= args.long_edge <= 2400:
+            latency.error("expected 1–30 repeats and a long edge of 320–2400 pixels")
+        native_latency(args)
 
 
 if __name__ == "__main__":

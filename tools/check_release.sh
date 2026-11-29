@@ -114,23 +114,31 @@ objects = [
     stream(scan + b"BT /F 26 Tf 38 202 Td (Visible caption) Tj ET"),
     stream(scan),
 ]
-pdf = bytearray(b"%PDF-1.4\n")
-offsets = []
-for number, body in enumerate(objects, 1):
-    offsets.append(len(pdf))
-    pdf += b"%d 0 obj\n" % number + body + b"\nendobj\n"
-xref = len(pdf)
-pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-for offset in offsets:
-    pdf += b"%010d 00000 n \n" % offset
-pdf += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
-(output / "mixed.pdf").write_bytes(pdf)
+def write_pdf(name, objects):
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        pdf += b"%010d 00000 n \n" % offset
+    pdf += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    (output / name).write_bytes(pdf)
+
+write_pdf("mixed.pdf", objects)
+objects[2] = objects[2].replace(b"/Contents", b"/Rotate 90 /Contents")
+write_pdf("mixed-rotated.pdf", objects)
 (output / "broken.pdf").write_bytes(b"%PDF-1.7\ninvalid")
 Image.new("P", (4200, 4000)).save(output / "oversize.gif")
 with (output / "oversize.bin").open("wb") as f:
     f.truncate(64 * 1024 * 1024 + 1)
 (output / "batch.json").write_text(json.dumps([
     str(output / "oversize.gif"), str(output / "image-only.pdf"), str(output / "smoke.png"),
+]))
+(output / "mixed-batch.json").write_text(json.dumps([
+    str(output / "mixed.pdf"), str(output / "smoke.png"),
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
@@ -178,6 +186,48 @@ for page in pages:
     assert line["bounds"]["right"] <= page["width"]
     assert line["bounds"]["bottom"] <= page["height"]
 PY
+"$native/moonglyph-ocr" --words --pdf-raster-long-edge 1600 "$output/mixed.pdf" >"$output/mixed-ocr.json"
+"$native/moonglyph-ocr" --words --pdf-raster-long-edge 1600 --prefer-pdf-text-layer \
+  "$output/mixed.pdf" >"$output/mixed-hybrid.json"
+"$native/moonglyph-ocr" --words --pdf-raster-long-edge 1600 --prefer-pdf-text-layer \
+  "$output/mixed-rotated.pdf" >"$output/mixed-rotated.json"
+"$native/moonglyph-ocr" --words --pdf-raster-long-edge 1600 --prefer-pdf-text-layer \
+  <"$output/mixed.pdf" >"$output/mixed-stdin.json"
+cmp "$output/mixed-hybrid.json" "$output/mixed-stdin.json"
+"$native/moonglyph-ocr" --words --pdf-raster-long-edge 1600 --prefer-pdf-text-layer \
+  --batch "$output/mixed-batch.json" >"$output/mixed-batch.ndjson"
+python - "$output" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+output = Path(sys.argv[1])
+ocr, hybrid, rotated = [json.loads((output / f"{name}.json").read_text())["pages"]
+                        for name in ("mixed-ocr", "mixed-hybrid", "mixed-rotated")]
+assert hybrid[1:] == ocr[1:] == rotated[1:]
+with (output / "mixed-batch.ndjson").open() as batch:
+    pdf_row, image_row = map(json.loads, batch)
+assert pdf_row["pages"] == hybrid
+assert any("Open text 2026" in region["text"] for region in image_row["regions"])
+assert (hybrid[0]["width"], hybrid[0]["height"]) == (1600, 549)
+assert (rotated[0]["width"], rotated[0]["height"]) == (549, 1600)
+for page in (hybrid[0], rotated[0]):
+    assert len(page["regions"]) == 1
+    line = page["regions"][0]
+    assert line["confidence"] == 1
+    assert line["text"] == "Embedded text 2026"
+    assert [word["text"] for word in line["words"]] == ["Embedded", "text", "2026"]
+    for value in [line, *line["words"]]:
+        bounds = value["bounds"]
+        assert 0 <= bounds["left"] < bounds["right"] <= page["width"]
+        assert 0 <= bounds["top"] < bounds["bottom"] <= page["height"]
+PY
+mkdir -- "$output/no-pdf-text"
+printf '#!/bin/sh\nexit 42\n' > "$output/no-pdf-text/pdftotext"
+chmod +x "$output/no-pdf-text/pdftotext"
+PATH="$output/no-pdf-text:$PATH" "$native/moonglyph-ocr" --words \
+  --pdf-raster-long-edge 1600 --prefer-pdf-text-layer "$output/mixed.pdf" >"$output/mixed-fallback.json"
+cmp "$output/mixed-ocr.json" "$output/mixed-fallback.json"
 for preset in fast document form line; do
   "$native/moonglyph-ocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
 done

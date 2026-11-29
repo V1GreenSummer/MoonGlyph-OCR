@@ -20,6 +20,7 @@ priv struct ModelOptions {
   orientation_path : String?
   table_path : String?
   pdf_raster_long_edge : Int32
+  prefer_pdf_text_layer : Bool
   recover_empty : Bool
 }
 
@@ -85,7 +86,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -103,6 +104,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut orientation_path = None
   let mut table_path = None
   let mut pdf_raster_long_edge = None
+  let mut prefer_pdf_text_layer = false
   let mut recover_empty = false
   let mut literal = false
   let mut index = 0
@@ -167,6 +169,10 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         }
         "--recover-empty" => {
           recover_empty = true
+          continue
+        }
+        "--prefer-pdf-text-layer" => {
+          prefer_pdf_text_layer = true
           continue
         }
         "--pdf-raster-long-edge" => {
@@ -257,6 +263,10 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   if orientation_path is Some(_) && rotation.degrees() != 0 {
     raise InvalidUsage("use either --rotate or --orientation-model")
   }
+  if prefer_pdf_text_layer &&
+    (orientation_path is Some(_) || allowed_chars is Some(_) || rotation.degrees() != 0) {
+    raise InvalidUsage("--prefer-pdf-text-layer expects no OCR character or orientation filters")
+  }
   {
     request,
     preset,
@@ -269,6 +279,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     orientation_path,
     table_path,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
+    prefer_pdf_text_layer,
     recover_empty,
   }
 }
@@ -395,9 +406,11 @@ async fn run_model(
               "PDF output supports text and JSON; --png expects an image",
             )
           }
-          let pages = recognize_pdf(input, options.pdf_raster_long_edge, page => {
-            engine.recognize(page, detector_limit~, tile_size?, stage~)
-          })
+          let pages = recognize_pdf(
+            input, options.pdf_raster_long_edge,
+            page => engine.recognize(page, detector_limit~, tile_size?, stage~),
+            prefer_text_layer=options.prefer_pdf_text_layer, words=options.words,
+          )
           let text = if format is StructuredJson {
             ({ "pages": pages_json(pages) } : Json).stringify() + "\n"
           } else {
@@ -445,7 +458,7 @@ async fn run_model(
         true
       }
       Batch(manifest) =>
-        run_batch(engine, manifest, detector_limit, tile_size, options.pdf_raster_long_edge, line, stage)
+        run_batch(engine, manifest, detector_limit, tile_size, options, line, stage)
     }
   } catch {
     InvalidBatch(message) => {
@@ -490,7 +503,7 @@ async fn run_batch(
   manifest : String,
   detector_limit : Int32,
   tile_size : Int32?,
-  pdf_raster_long_edge : Int32,
+  options : ModelOptions,
   line : Bool,
   stage : (String) -> Unit,
 ) -> Bool {
@@ -515,9 +528,11 @@ async fn run_batch(
         if line {
           raise InvalidUsage("the line preset expects an image cropped to one text line")
         }
-        let pages = recognize_pdf(bytes, pdf_raster_long_edge, page => {
-          engine.recognize(page, detector_limit~, tile_size?, stage~)
-        })
+        let pages = recognize_pdf(
+          bytes, options.pdf_raster_long_edge,
+          page => engine.recognize(page, detector_limit~, tile_size?, stage~),
+          prefer_text_layer=options.prefer_pdf_text_layer, words=options.words,
+        )
         { "image": image, "pages": pages_json(pages) }
       } else {
         let regions = engine.recognize(bytes, detector_limit~, tile_size?, stage~)

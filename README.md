@@ -39,6 +39,8 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 用 `--pdf-raster-long-edge 1600` 可调整 PDF 的渲染尺寸，在处理开销与细节之间取舍。 [分辨率实测](benchmarks/DOCUMENTS.md#长边分辨率与处理开销)
 
+从源码构建时可用 `--prefer-pdf-text-layer --words` 优先读取 PDF 自带文字和词框。含图片的页面继续走 OCR。 [具体条件与混合 PDF 评测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+
 ### 识别表格
 
 传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口) · [官方 SLANet 权重与对照](benchmarks/DOCUMENTS.md#官方-slanet-权重)

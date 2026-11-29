@@ -56,8 +56,8 @@ async fn run_pdf_tool(command : String, arguments : Array[String]) -> Bytes {
 }
 
 ///|
-fn read_page_count(info : Bytes) -> Int raise {
-  for line in @utf8.decode(info[:]).split("\n") {
+fn read_page_count(info : String) -> Int raise {
+  for line in info.split("\n") {
     if line.has_prefix("Pages:") {
       let count = @string.parse_int(line[6:].trim())
       guard count > 0 && count <= 100 else {
@@ -82,6 +82,8 @@ async fn recognize_pdf(
   input : Bytes,
   raster_long_edge : Int32,
   recognize : (Bytes) -> Array[@neural.TextRegion] raise,
+  prefer_text_layer~ : Bool,
+  words~ : Bool,
 ) -> Array[RecognizedPage] {
   let file = @process.run(
     "mktemp",
@@ -92,11 +94,26 @@ async fn recognize_pdf(
     ignore(@process.run("rm", ["-f", "--", file])) catch { _ => () }
   })
   @fs.write_bytes_to_file(file, input)
-  let total = read_page_count(run_pdf_tool("pdfinfo", [file]))
+  let report = run_pdf_tool("pdfinfo", if prefer_text_layer { ["-f", "1", "-l", "100", file] } else { [file] })
+  let info = @utf8.decode(report[:])
+  let total = read_page_count(info)
+  let rotations = if prefer_text_layer { pdf_page_rotations(info, total) } else { None }
+  let image_pages = if rotations is Some(_) &&
+    read_pdf_metadata("pdfimages", ["-list", file]) is Some(metadata) {
+    image_page_numbers(metadata, total)
+  } else {
+    None
+  }
   let pages = []
   let scale = raster_long_edge.to_string()
   for number in 1..=total {
     let page = number.to_string()
+    if rotations is Some(rotations) && image_pages is Some(images) && !images.contains(number) &&
+      read_pdf_metadata("pdftotext", ["-tsv", "-enc", "UTF-8", "-f", page, "-l", page, file, "-"]) is Some(metadata) &&
+      parse_pdf_text_page(metadata, number, raster_long_edge, words, rotations[number - 1]) is Some(text_page) {
+      pages.push(text_page)
+      continue
+    }
     let png = run_pdf_tool("pdftoppm", [
       "-f", page, "-l", page, "-singlefile", "-scale-to", scale, "-png", file,
     ])

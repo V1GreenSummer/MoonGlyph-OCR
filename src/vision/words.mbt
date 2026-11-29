@@ -11,6 +11,15 @@ pub struct LocatedWord {
 pub extend LocatedWord with ToJson::{to_json}
 
 ///|
+pub fn LocatedWord::new(
+  text : String,
+  bounds : @ocr.Box,
+  confidence : Float,
+) -> LocatedWord {
+  { text, bounds, confidence, }
+}
+
+///|
 pub fn LocatedWord::with_bounds(
   self : LocatedWord,
   bounds : @ocr.Box,

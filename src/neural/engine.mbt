@@ -44,6 +44,16 @@ pub struct TextRegion {
 }
 
 ///|
+pub fn TextRegion::new(
+  text : String,
+  bounds : @ocr.Box,
+  confidence : Float,
+  words? : Array[@vision.LocatedWord],
+) -> TextRegion {
+  { text, bounds, confidence, words }
+}
+
+///|
 pub impl ToJson for TextRegion with fn to_json(self) {
   let fields : Map[String, Json] = {
     "text": ToJson::to_json(self.text),

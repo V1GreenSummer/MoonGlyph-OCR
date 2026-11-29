@@ -124,6 +124,7 @@ pub struct LocatedWord {
   bounds : @moonglyph-ocr.Box
   confidence : Float
 }
+pub fn LocatedWord::new(String, @moonglyph-ocr.Box, Float) -> Self
 pub fn LocatedWord::to_json(Self) -> @json.Json
 pub fn LocatedWord::with_bounds(Self, @moonglyph-ocr.Box) -> Self
 
