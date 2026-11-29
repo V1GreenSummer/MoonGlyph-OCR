@@ -1,6 +1,6 @@
 name = "V1GreenSummer/moonglyph-ocr"
 
-version = "0.1.0"
+version = "0.1.1"
 
 readme = "README.md"
 
