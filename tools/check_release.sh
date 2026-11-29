@@ -95,6 +95,18 @@ for row, labels in enumerate((("Item", "Price"), ("Apple", "4.50"), ("Pear", "6.
     for col, label in enumerate(labels):
         draw.text((55 + 300 * col, 55 + 100 * row), label, font=font, fill="black")
 table.save(output / "table.png")
+dense = Image.new("RGB", (558, 1063), "white")
+dense_draw = ImageDraw.Draw(dense)
+dense_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", 14)
+for row in range(46):
+    y = 14 + 23 * row
+    if row in (0, 1, 45) or row % 6 == 1:
+        dense_draw.line((14, y, 544, y), fill="black", width=2 if row in (0, 1, 45) else 1)
+for row in range(45):
+    for col in range(10):
+        text = f"C{col + 1:02}" if row == 0 else str(100 * row + col)
+        dense_draw.text((20 + 53 * col, 18 + 23 * row), text, fill="black", font=dense_font)
+dense.save(output / "dense-table.png")
 page = Image.new("RGB", (930, 600), "white")
 ImageDraw.Draw(page).text((38, 20), "Monthly sales", font=font, fill="black")
 page.paste(table, (147, 93))
@@ -209,6 +221,19 @@ cp -- "$output/models/picodet_layout_1x_table.onnx" "$picodet_table"
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
   >"$output/table.json" 2>"$output/table.log"
+"$native/moonglyph-ocr" "$output/dense-table.png" --preset form --table-model "$table_model" \
+  >"$output/dense-table.json"
+python - "$output/dense-table.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    table = json.load(source)
+assert (table["rows"], table["columns"], len(table["cells"])) == (45, 10, 450)
+assert [cell["text"] for cell in table["cells"] if cell["row"] == 44] == [
+    str(4400 + col) for col in range(10)
+]
+PY
 "$native/moonglyph-ocr" "$output/table-page.png" --preset form --table-model "$table_model" \
   --table-region 147,93,787,453 >"$output/table-page.json"
 if "$native/moonglyph-ocr" "$output/table-page.png" --preset form --table-model "$table_model" \
@@ -424,6 +449,7 @@ node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}"
   "$output/image-only.pdf" "$output/mixed.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_DENSE_TABLE="$output/dense-table.png" \
   MOONBIT_OCR_TEST_TABLE_PAGE="$output/table-page.png" \
   MOONBIT_OCR_TEST_TABLE_PDF="$output/table-page.pdf" \
   MOONBIT_OCR_TEST_TABLE_DETECTOR="$table_detector" MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE="$output/two-tables.png" \
