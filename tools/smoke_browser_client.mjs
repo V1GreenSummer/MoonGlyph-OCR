@@ -16,11 +16,13 @@ const routes = new Map([
 ]);
 const tableModel = process.env.MOONBIT_OCR_TEST_TABLE_MODEL;
 const tableImage = process.env.MOONBIT_OCR_TEST_TABLE_IMAGE;
+const tablePage = process.env.MOONBIT_OCR_TEST_TABLE_PAGE;
 const recoveryImage = process.env.MOONBIT_OCR_TEST_RECOVERY_IMAGE;
 if (recoveryImage) routes.set("/small-print.png", resolve(recoveryImage));
 if (tableModel && tableImage) {
   routes.set("/table-model.onnx", resolve(tableModel));
   routes.set("/table-sample.png", resolve(tableImage));
+  if (tablePage) routes.set("/table-page.png", resolve(tablePage));
 }
 if (pdfs.length) {
   for (const asset of ["pdf.mjs", "pdf.worker.mjs"]) {
@@ -72,18 +74,36 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     assert.ok(recovery.after.some(region => region.text === "Recovery check"));
   }
   if (tableModel && tableImage) {
-    const table = await page.evaluate(async () => {
-      const { openTableOcr, readTable, closeOcr } = await import("/client.mjs");
+    const { table, fromPage, invalid } = await page.evaluate(async (testPage) => {
+      const { openTableOcr, readTable, readTableRegion, closeOcr } = await import("/client.mjs");
       const engine = await openTableOcr("/ocr/browser.mjs", "/table-model.onnx");
       try {
-        return JSON.parse(await readTable(engine, "/table-sample.png"));
+        const table = JSON.parse(await readTable(engine, "/table-sample.png"));
+        if (!testPage) return { table };
+        const invalid = await engine.recognizeTable("/table-page.png", {
+          region: { left: 147, top: 93, right: 931, bottom: 453 },
+        }).then(() => null, error => error.name);
+        const fromPage = JSON.parse(await readTableRegion(engine, "/table-page.png", 147, 93, 787, 453));
+        return { table, fromPage, invalid };
       } finally {
         await closeOcr(engine);
       }
-    });
+    }, Boolean(tablePage));
     assert.deepEqual([table.rows, table.columns], [3, 2]);
     assert.equal(table.cells.length, 6);
     assert.equal(table.cells.find(cell => cell.row === 1 && cell.column === 0).text, "Apple");
+    if (tablePage) {
+      assert.equal(invalid, "RangeError");
+      for (const cell of table.cells) {
+        if (cell.bounds) {
+          cell.bounds.left += 147;
+          cell.bounds.right += 147;
+          cell.bounds.top += 93;
+          cell.bounds.bottom += 93;
+        }
+      }
+      assert.deepEqual(fromPage, table);
+    }
   }
   for (const pdf of pdfs) {
     await page.locator("input[type=file]").setInputFiles(resolve(pdf));

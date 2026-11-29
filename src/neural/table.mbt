@@ -109,10 +109,12 @@ fn TableEngine::recognize_page(
 ///|
 /// Combine the table layout with OCR text on the same upright image.
 /// Open the OCR engine with `words=true` to assign split lines to adjacent cells.
+/// A region selects a table in a full image. Cell bounds use source pixels.
 pub fn Engine::recognize_table(
   self : Engine,
   table : TableEngine,
   encoded : Bytes,
+  region? : @ocr.Box,
   detector_limit~ : Int32 = 960,
   tile_size? : Int32,
   stage~ : (String) -> Unit = _ => (),
@@ -123,7 +125,11 @@ pub fn Engine::recognize_table(
   if self.rotation.degrees() != 0 || self.orientation is Some(_) {
     raise InvalidModel("table recognition expects an upright table image")
   }
-  let image = self.decode_input(encoded, detector_limit, tile_size, stage)
+  let source = self.decode_input(encoded, detector_limit, tile_size, stage)
+  let image = match region {
+    Some(bounds) => @vision.crop_table_region(source, bounds)
+    None => source
+  }
   let layout = table.recognize_page(image)
   stage("table structure")
   let regions = self.recognize_source(image, detector_limit, tile_size, stage)
@@ -137,5 +143,9 @@ pub fn Engine::recognize_table(
       words.push((region.text, region.bounds))
     }
   }
-  layout.with_text(words)
+  let layout = layout.with_text(words)
+  match region {
+    Some(bounds) => layout.translate(bounds.left, bounds.top)
+    None => layout
+  }
 }

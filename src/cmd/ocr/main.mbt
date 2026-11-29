@@ -20,6 +20,7 @@ priv struct ModelOptions {
   invoice_fields : Bool
   orientation_path : String?
   table_path : String?
+  table_region : @pipeline.Box?
   pdf_raster_long_edge : Int32
   prefer_pdf_text_layer : Bool
   recover_empty : Bool
@@ -87,7 +88,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with an upright image for cell JSON.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in a full image.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -105,6 +106,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut rotation : @vision.PageRotation? = None
   let mut orientation_path = None
   let mut table_path = None
+  let mut table_region = None
   let mut pdf_raster_long_edge = None
   let mut prefer_pdf_text_layer = false
   let mut recover_empty = false
@@ -115,6 +117,14 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     index += 1
     if !literal {
       match option {
+        "--table-region" => {
+          guard table_region is None else {
+            raise InvalidUsage("duplicate option: --table-region")
+          }
+          table_region = Some(parse_table_region(options.get(index)))
+          index += 1
+          continue
+        }
         "--" => {
           literal = true
           continue
@@ -242,6 +252,9 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   if invoice_fields && (format is Some(AnnotatedPng) || table_path is Some(_)) {
     raise InvalidUsage("--invoice-fields expects image or PDF text recognition with JSON output")
   }
+  if table_region is Some(_) && table_path is None {
+    raise InvalidUsage("--table-region requires --table-model")
+  }
   if table_path is Some(_) &&
     (
       manifest is Some(_) ||
@@ -288,10 +301,32 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     invoice_fields,
     orientation_path,
     table_path,
+    table_region,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
     prefer_pdf_text_layer,
     recover_empty,
   }
+}
+
+///|
+fn parse_table_region(value : String?) -> @pipeline.Box raise CliError {
+  let message = "--table-region requires LEFT,TOP,RIGHT,BOTTOM in image pixels"
+  guard value is Some(value) &&
+    value.split(",").to_array() is [left, top, right, bottom] else {
+    raise InvalidUsage(message)
+  }
+  let (left, top, right, bottom) = (
+    @string.parse_int(left),
+    @string.parse_int(top),
+    @string.parse_int(right),
+    @string.parse_int(bottom),
+  ) catch {
+    _ => raise InvalidUsage(message)
+  }
+  guard left >= 0 && top >= 0 && left < right && top < bottom else {
+    raise InvalidUsage(message)
+  }
+  @pipeline.Box::new(left, top, right, bottom)
 }
 
 ///|
@@ -392,7 +427,7 @@ async fn run_model(
         stage("file read")
         let data = if options.table_path is Some(model_path) {
           guard !is_pdf(input) else {
-            raise InvalidUsage("--table-model expects a cropped table image")
+            raise InvalidUsage("--table-model expects an upright image")
           }
           let table = @neural.TableEngine::open(
             runtime_path=runtime,
@@ -402,6 +437,7 @@ async fn run_model(
           let layout = engine.recognize_table(
             table,
             input,
+            region?=options.table_region,
             detector_limit~,
             tile_size?,
             stage~,

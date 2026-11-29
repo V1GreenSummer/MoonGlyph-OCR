@@ -37,6 +37,22 @@ pub fn read_table(
 }
 
 ///|
+#export_name("readTableRegion")
+pub fn read_table_region(
+  engine : @browser.Engine,
+  image : @browser.ImageSource,
+  left : Int32,
+  top : Int32,
+  right : Int32,
+  bottom : Int32,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let region : @browser.Bounds = { left, top, right, bottom, }
+    ToJson::to_json(engine.recognize_table(image, region~)).stringify()
+  })
+}
+
+///|
 #export_name("readFile")
 pub fn read_file(
   engine : @browser.Engine,

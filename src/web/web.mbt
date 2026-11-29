@@ -64,6 +64,8 @@ pub fn decode_table(
   texts : FixedArray[String],
   boxes : FixedArray[FixedArray[Int]],
   image_coordinates : Bool,
+  left : Int32,
+  top : Int32,
 ) -> String {
   let layout = @vision.decode_table(
     borrow_floats(probabilities)[:],
@@ -80,7 +82,7 @@ pub fn decode_table(
     let rectangle = boxes[index]
     words.push((text, @ocr.Box::new(rectangle[0], rectangle[1], rectangle[2], rectangle[3])))
   }
-  layout.with_text(words).to_json().stringify()
+  layout.with_text(words).translate(left, top).to_json().stringify()
 }
 
 ///|
@@ -94,6 +96,24 @@ pub fn decode_page(encoded : Bytes) -> @image.ImageData {
 ///|
 extern "js" fn invalid_page(message : String) -> @image.ImageData =
   #| message => { throw new Error(message); }
+
+///|
+extern "js" fn invalid_table_region(message : String) -> @image.ImageData =
+  #| message => { throw new RangeError(message); }
+
+///|
+#export_name("cropTableRegion")
+pub fn crop_table_region(
+  page : @image.ImageData,
+  left : Int32,
+  top : Int32,
+  right : Int32,
+  bottom : Int32,
+) -> @image.ImageData {
+  @vision.crop_table_region(page, @ocr.Box::new(left, top, right, bottom)) catch {
+    @vision.InvalidTable(message) => invalid_table_region(message)
+  }
+}
 
 ///|
 #export_name("rgbaPage")

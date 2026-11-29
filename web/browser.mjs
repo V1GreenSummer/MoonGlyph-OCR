@@ -299,7 +299,8 @@ export async function createBrowserOcr({
   }
   return {
     recognize: source => enqueue(async () => (await getWorker()).call("image", sourceUrl(source))),
-    recognizeTable: source => enqueue(async () => (await getWorker()).call("table", sourceUrl(source))),
+    recognizeTable: (source, { region } = {}) => enqueue(async () =>
+      (await getWorker()).call("table", { source: sourceUrl(source), region })),
     recognizeImageData: image => enqueue(async () => (await getWorker()).call("pixels", image)),
     recognizePdf: (source, pdfOptions) => enqueue(() => {
       if (options.preset === "line") {

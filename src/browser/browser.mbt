@@ -159,13 +159,21 @@ pub async fn Engine::recognize(
 extern "js" fn recognize_table_json(
   engine : Engine,
   image : ImageSource,
+  region : String,
 ) -> @js_async.Promise[String] =
-  #| async (engine, image) => JSON.stringify(await engine.recognizeTable(image))
+  #| async (engine, image, region) => JSON.stringify(
+  #|   await engine.recognizeTable(image, region ? { region: JSON.parse(region) } : undefined)
+  #| )
 
 ///|
-/// Recover the logical grid and text from an upright cropped table image.
-pub async fn Engine::recognize_table(self : Engine, image : ImageSource) -> Table {
-  @json.from_json(@json.parse(recognize_table_json(self, image).wait()))
+/// A region selects a table in an upright image. Cell bounds use source pixels.
+pub async fn Engine::recognize_table(
+  self : Engine,
+  image : ImageSource,
+  region? : Bounds,
+) -> Table {
+  let bounds = region.map(box => ToJson::to_json(box).stringify()).unwrap_or("")
+  @json.from_json(@json.parse(recognize_table_json(self, image, bounds).wait()))
 }
 
 ///|

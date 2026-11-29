@@ -156,7 +156,7 @@ export async function createOcr({
     throw error;
   }
 
-  async function tableLayout(page, regions) {
+  async function tableLayout(page, regions, [left, top] = [0, 0]) {
     const input = core.tableInput(page);
     const tensor = new runtime.Tensor("float32", input.data, input.dims);
     let outputs;
@@ -173,7 +173,8 @@ export async function createOcr({
       const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
       return JSON.parse(core.decodeTable(page, scores.data, points.data, tableLabels,
         parts.map(part => part.text), parts.map(({ bounds }) =>
-          [bounds.left, bounds.top, bounds.right, bounds.bottom]), tableCoordinates === "image"));
+          [bounds.left, bounds.top, bounds.right, bounds.bottom]), tableCoordinates === "image",
+        left, top));
     } finally {
       try {
         for (const output of Object.values(outputs ?? {})) output.dispose();
@@ -288,7 +289,7 @@ export async function createOcr({
 
   let pending = Promise.resolve();
   let closing;
-  function enqueue(preparePage, tableRequest = false) {
+  function enqueue(preparePage, tableRequest = false, tableRegion) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
       if (tableRequest && preset === "line") {
@@ -297,7 +298,15 @@ export async function createOcr({
       if (tableRequest && (table === undefined || orientation !== undefined || rotation !== 0)) {
         throw new Error("Table recognition requires a SLANet model and an upright table image");
       }
-      const source = await preparePage();
+      let source = await preparePage();
+      let coordinates;
+      if (tableRegion !== undefined) {
+        coordinates = [tableRegion?.left, tableRegion?.top, tableRegion?.right, tableRegion?.bottom];
+        if (!coordinates.every(value => Number.isInteger(value) && value >= 0 && value <= 32768)) {
+          throw new RangeError("table region requires four nonnegative integer pixel coordinates");
+        }
+        source = core.cropTableRegion(source, ...coordinates);
+      }
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const page = correction === 0 ? source : core.rotatePage(source, correction);
       let ordered = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
@@ -315,7 +324,7 @@ export async function createOcr({
           if (region.words) for (const word of region.words) restore(word);
         }
       }
-      return tableRequest ? tableLayout(page, ordered) : ordered;
+      return tableRequest ? tableLayout(page, ordered, coordinates) : ordered;
     });
     pending = task.catch(() => {});
     return task;
@@ -325,8 +334,8 @@ export async function createOcr({
     recognize(encoded) {
       return enqueue(async () => core.decodePage(await readOcrInput(encoded)));
     },
-    recognizeTable(encoded) {
-      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), true);
+    recognizeTable(encoded, { region } = {}) {
+      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), true, region);
     },
     recognizeImageData({ width, height, data }) {
       return enqueue(() => {

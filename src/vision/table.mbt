@@ -28,6 +28,50 @@ pub suberror TableDecodeError {
 }
 
 ///|
+/// Crop an upright RGBA page using half-open bounds in decoded image pixels.
+pub fn crop_table_region(
+  page : @image.ImageData,
+  region : @ocr.Box,
+) -> @image.ImageData raise TableDecodeError {
+  let { left, top, right, bottom } = region
+  guard left >= 0 && top >= 0 && right <= page.width && bottom <= page.height &&
+    left < right && top < bottom else {
+    raise InvalidTable("table region must be nonempty and inside the image")
+  }
+  let width = right - left
+  let height = bottom - top
+  if width == page.width && height == page.height {
+    return page
+  }
+  let stride = width * 4
+  let data = FixedArray::make(stride * height, b'\x00')
+  for y in 0..<height {
+    data.blit_from_bytes(y * stride, page.data, ((top + y) * page.width + left) * 4, stride)
+  }
+  { width, height, data: Bytes::from_array(data), }
+}
+
+///|
+pub fn TableLayout::translate(
+  self : TableLayout,
+  x : Int32,
+  y : Int32,
+) -> TableLayout {
+  if x == 0 && y == 0 {
+    return self
+  }
+  {
+    ..self,
+    cells: self.cells.map(cell => {
+      ..cell,
+      bounds: cell.bounds.map(box => @ocr.Box::new(
+        box.left + x, box.top + y, box.right + x, box.bottom + y,
+      )),
+    }),
+  }
+}
+
+///|
 pub impl Show for TableDecodeError with fn output(self, logger) {
   let InvalidTable(message) = self
   logger.write_string(message)

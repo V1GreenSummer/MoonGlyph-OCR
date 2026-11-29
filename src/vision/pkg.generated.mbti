@@ -24,6 +24,8 @@ pub fn check_encoded_image_size(Int32) -> Unit raise DecodeLimitError
 
 pub fn crop_bgr(@image.ImageData, TextCrop, width~ : Int32, height~ : Int32, padded_width~ : Int32) -> Array[Float]
 
+pub fn crop_table_region(@image.ImageData, @moonglyph-ocr.Box) -> @image.ImageData raise TableDecodeError
+
 pub fn ctc(Array[Float], Array[String]) -> (String, Float)
 
 pub fn decode_model_text(Array[Float], Int32, Array[String]) -> (String, Float)?
@@ -163,6 +165,7 @@ pub struct TableLayout {
   cells : Array[TableCell]
 }
 pub fn TableLayout::to_json(Self) -> @json.Json
+pub fn TableLayout::translate(Self, Int32, Int32) -> Self
 pub fn TableLayout::with_text(Self, Array[(String, @moonglyph-ocr.Box)]) -> Self
 
 pub struct TextCrop {

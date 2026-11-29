@@ -94,6 +94,10 @@ for row, labels in enumerate((("Item", "Price"), ("Apple", "4.50"), ("Pear", "6.
     for col, label in enumerate(labels):
         draw.text((55 + 300 * col, 55 + 100 * row), label, font=font, fill="black")
 table.save(output / "table.png")
+page = Image.new("RGB", (930, 600), "white")
+ImageDraw.Draw(page).text((38, 20), "Monthly sales", font=font, fill="black")
+page.paste(table, (147, 93))
+page.save(output / "table-page.png")
 Image.init()
 image.save(output / "image-only.pdf", save_all=True, append_images=[image])
 jpeg = BytesIO()
@@ -174,7 +178,15 @@ table_model=$output/slanet-plus-portable.onnx
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
   >"$output/table.json" 2>"$output/table.log"
-python - "$output/table.json" <<'PY'
+"$native/moonglyph-ocr" "$output/table-page.png" --preset form --table-model "$table_model" \
+  --table-region 147,93,787,453 >"$output/table-page.json"
+if "$native/moonglyph-ocr" "$output/table-page.png" --preset form --table-model "$table_model" \
+    --table-region 147,93,931,453 >"$output/table-invalid.json" 2>"$output/table-invalid.log"; then
+  echo 'Native OCR accepted a table region outside the image' >&2
+  exit 1
+fi
+grep -F 'table region must be nonempty and inside the image' "$output/table-invalid.log"
+python - "$output/table.json" "$output/table-page.json" <<'PY'
 import json
 import sys
 
@@ -183,6 +195,13 @@ with open(sys.argv[1]) as source:
 assert (table["rows"], table["columns"]) == (3, 2)
 assert len(table["cells"]) == 6
 assert next(cell for cell in table["cells"] if (cell["row"], cell["column"]) == (1, 0))["text"] == "Apple"
+with open(sys.argv[2]) as source:
+    from_page = json.load(source)
+for cell in table["cells"]:
+    if cell["bounds"] is not None:
+        for key, offset in (("left", 147), ("right", 147), ("top", 93), ("bottom", 93)):
+            cell["bounds"][key] += offset
+assert from_page == table
 PY
 "$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
 "$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
@@ -323,6 +342,7 @@ node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}"
   "$output/image-only.pdf" "$output/mixed.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_TABLE_PAGE="$output/table-page.png" \
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"
@@ -344,5 +364,6 @@ assert (table["rows"], table["columns"]) == (3, 2)
 assert next(cell for cell in table["cells"] if (cell["row"], cell["column"]) == (1, 0))["text"] == "Apple"
 PY
 MOONBIT_OCR_TEST_TABLE_MODEL="$slanet_image_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_TABLE_PAGE="$output/table-page.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026'
