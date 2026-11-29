@@ -211,7 +211,7 @@ python benchmarks/document_inputs.py "$output" \
 ./moonglyph-ocr invoices.pdf --preset form --json | python3 examples/chinese_invoice_fields.py -
 ```
 
-图片输出如 `{"发票代码": "0123456789", "发票号码": "00123456"}`。PDF 按页返回 `page` 和 `fields`。所有编号以字符串输出，保留前导零。规则支持发票代码、发票号码、票据代码、票据号码、印刷序号、电子客票号码和车票号。候选编号需要与标签同行或紧邻标签右侧，车票号也可通过车次、车站和座位信息辅助判断。没有候选或候选冲突时，输出省略该字段。
+图片输出如 `{"发票代码": "0123456789", "发票号码": "00123456"}`。PDF 按页返回 `page` 和 `fields`。所有编号以字符串输出，保留前导零。规则支持发票代码、发票号码、票据代码、票据号码、电子票据代码、电子票据号码、印刷序号、电子客票号码和车票号。候选编号需要与标签同行或紧邻标签右侧，车票号也可通过车次、车站和座位信息辅助判断。没有候选或候选冲突时，输出省略该字段。
 
 使用 v0.3.0 Linux CLI 和 `form` 预设，在 SCID 作者公开展示的 6 张脱敏扫描件中，人工核对了 9 个清晰可读的编号。下表按字段名称和完整字符串同时匹配计分，包含前导零。样本仅涵盖作者的展示图片。 [SCID 数据集与展示图片](https://davar-lab.github.io/dataset/scid.html)
 
@@ -232,4 +232,32 @@ python3 benchmarks/scid_fields.py ./moonglyph-ocr .assets/scid
 python3 benchmarks/scid_fields.py ./moonglyph-ocr .assets/scid \
   --recognizer-model ./PP-OCRv6_rec_small.onnx
 python3 -m unittest discover -s examples -p test_chinese_invoice_fields.py
+```
+
+### SIBR 医疗票据确认集
+
+从 SIBR 官方测试集取全部 240 张 `med-` 图片，使用 v0.3.0 Linux CLI 和 `form` 预设识别。依据作者标注的问答链接，选取有唯一纯数字答案的发票代码、发票号码、票据代码、票据号码、电子票据代码和电子票据号码，共 39 张图内的 52 个字段。另有 28 个字段因遮挡、非纯数字、答案冲突或缺少链接而排除。没有参考值的额外输出单独计数。 [SIBR 数据集](https://www.modelscope.cn/datasets/damo/SIBR) · [SIBR 论文](https://openaccess.thecvf.com/content/CVPR2023/papers/Yang_Modeling_Entities_As_Semantic_Points_for_Visual_Information_Extraction_in_CVPR_2023_paper.pdf)
+
+加入电子票据标签、常见缩写和同一行后续标签识别后，在相同 OCR 输出上对比旧规则（`706ae15`）和新规则。
+
+| 识别模型与规则 | 完全匹配 | 漏提 | 错误值 | 未纳入评分的额外输出 |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny，旧规则 | 25 / 52 | 26 | 1 | 6 |
+| Tiny，新规则 | **33 / 52** | 17 | 2 | 5 |
+| Small，旧规则 | 26 / 52 | 24 | 2 | 5 |
+| Small，新规则 | **36 / 52** | 14 | 2 | 6 |
+
+仅检查原始 OCR 正文时，Tiny 能找到 46 个参考值，Small 能找到 47 个。新规则在这部分仍分别漏提 13 个和 11 个。两个模型均有 1 张图片达到 CLI 的图像像素上限。
+
+下载固定版本的 SIBR 文件后，可以复跑。评测汇总仅输出计数，图像和 OCR 正文保存在本地输出目录。
+
+```sh
+mkdir -p .assets/sibr
+base=https://www.modelscope.cn/datasets/damo/SIBR/resolve/5997bdedad131afb4bc70cc34eb03d228f51fb5f
+for file in images.zip label.zip test.txt; do
+  curl -fL "$base/$file" -o ".assets/sibr/$file"
+done
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --ocr ./moonglyph-ocr
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-small --ocr ./moonglyph-ocr \
+  --recognizer-model ./PP-OCRv6_rec_small.onnx
 ```

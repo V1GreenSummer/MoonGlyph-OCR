@@ -52,6 +52,30 @@ class ChineseInvoiceFieldsTest(unittest.TestCase):
             "发票号码": "00000001234567891234",
         })
 
+    def test_short_labels_and_electronic_receipts(self):
+        lines = [
+            region("电子票据代码：012345678"), region("电子票据号码：0123456789"),
+            region("发票号：0012345678"), region("票据号：00123456"),
+            region("医保发票号：72123456"), region("原电子票据号码：9123456789"),
+            region("校对票据号：90123456"),
+        ]
+        self.assertEqual(extract(lines), {
+            "电子票据代码": "012345678",
+            "电子票据号码": "0123456789",
+            "发票号码": "0012345678",
+            "票据号码": "00123456",
+        })
+
+    def test_combined_line_stops_at_the_next_labeled_field(self):
+        self.assertEqual(
+            extract([region("发票号：0012345678 收费时间：2025-01-02 14:36")]),
+            {"发票号码": "0012345678"},
+        )
+        self.assertEqual(
+            extract([region("发票号：收费时间："), region("20250102", 140, 0, 245, 20)]),
+            {},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

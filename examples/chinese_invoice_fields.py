@@ -9,16 +9,20 @@ import unicodedata
 
 
 FIELDS = {
+    "电子票据代码": r"[0-9]{8,9}",
+    "电子票据号码": r"[0-9]{10}",
     "发票代码": r"[0-9]{10}|[0-9]{12}",
-    "发票号码": r"[0-9]{8}|[0-9]{20}",
+    "发票号码": r"[0-9]{8,10}|[0-9]{12}|[0-9]{20}",
     "票据代码": r"[0-9]{5,12}",
     "票据号码": r"[0-9]{6,20}",
     "印刷序号": r"[0-9]{8,12}",
     "电子客票号码": r"[0-9]{13}",
     "车票号": r"[0-9]{3}[A-Z][0-9]{6}",
 }
-LABELS = re.compile("|".join("车票号码?" if field == "车票号" else field for field in FIELDS))
-OTHER_FIELD = re.compile(r"原发票|原票据|原车票|历史|关联|身份证|订单|电话|纳税人")
+LABEL_ALIASES = {"发票号": "发票号码", "票据号": "票据号码", "车票号码": "车票号"}
+LABELS = re.compile("|".join(sorted((*FIELDS, *LABEL_ALIASES), key=len, reverse=True)))
+OTHER_FIELD = re.compile(r"原(?:电子)?(?:发票|票据|车票)|历史|关联|校对|医保|身份证|订单|电话|纳税人")
+TRAILING_FIELD = re.compile(r"(?:收款日期|收费日期|开票日期|打印日期|收费时间|开票时间|校验码|收款人)[:：]")
 RAIL_NUMBER = re.compile(r"[GDKTZCYSL][0-9]{1,4}")
 STATION = re.compile(r"[一-鿿]{1,12}站")
 SEAT = re.compile(r"[0-9]{1,2}车[0-9]{1,3}[A-F]?号?")
@@ -85,15 +89,15 @@ def extract(regions):
             previous_end = labels[offset - 1].end() if offset else 0
             if OTHER_FIELD.search(text[previous_end:label.end()]):
                 continue
-            field = label.group()
-            if field == "车票号码":
-                field = "车票号"
+            field = LABEL_ALIASES.get(label.group(), label.group())
             seen_labels.add(field)
             next_start = labels[offset + 1].start() if offset + 1 < len(labels) else len(text)
-            suffix = text[label.end():next_start].strip(":：#")
+            tail = TRAILING_FIELD.search(text, label.end(), next_start)
+            value_end = tail.start() if tail else next_start
+            suffix = text[label.end():value_end].strip(":：#")
             separators = "-‐‑–" if field == "电子客票号码" else ""
             value = identifier(suffix, FIELDS[field], separators)
-            if not value and not suffix and len(labels) == 1:
+            if not value and not suffix and not tail and len(labels) == 1:
                 value = right_neighbor(lines, index, FIELDS[field], separators)
             if value:
                 candidates[field].add(value)
