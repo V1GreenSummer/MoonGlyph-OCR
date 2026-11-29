@@ -33,6 +33,79 @@
 
 本表只反映一个设备和五张图片。前一轮同口径的文档预设与 Ocrs 在原生为 3.030 和 11.583 秒，在 Chromium 为 10.546 和 25.426 秒。旧 RDTAG 暖批次的最小 RSS 差距约 0.9%，同批不同轮次的结果有交叉，保留为单机观测。 [RDTAG 暖运行历史](README.md#rdtag-文档阅读顺序)
 
+## 与官方 PaddleOCR Python 的同机对照
+
+同一台 Linux 主机固定到 CPU 2，两边使用单个推理线程。MoonGlyph 使用 v0.6.0 发行包的文档预设和 PP-OCRv6 Tiny。PaddleOCR 使用 Python 3.13.13、PaddleOCR 3.7.0、PaddleX 3.7.2、PaddlePaddle 3.3.1 和官方原生 Tiny 检测及识别权重，关闭额外的文档方向分类、去扭曲和行方向模型。PaddlePaddle 在这套 Tiny 权重上启用 oneDNN 时遇到不支持的算子，实际对照用 `--no-mkldnn`。两套程序使用同档模型和各自的前后处理，耗时和准确率衡量各自完整的软件配置。 [PaddleOCR 通用 OCR 文档](https://www.paddleocr.ai/latest/en/version3.x/pipeline_usage/OCR.html)
+
+| 指标 | MoonGlyph OCR | PaddleOCR Python |
+| --- | ---: | ---: |
+| 英文 12 页整页字符错误率 | 15.43% | 34.41% |
+| 英文每页字符错误率中位数 | 7.56% | 5.83% |
+| 中文 25 页整页字符错误率 | 47.47% | 39.48% |
+| 中文每页字符错误率中位数 | 40.78% | 36.93% |
+| 37 页无文本或失败 | 1 | 0 |
+| 37 页批次进程最大 RSS | 296,832 KiB | 2,557,484 KiB |
+| 6 张图逐图冷请求中位数之和 | 8.432 s | 36.925 s |
+| 6 张图逐图驻留请求中位数之和 | 8.270 s | 32.558 s |
+
+英文沿用上节的 12 份确认文档，中文使用 XFUND 偶数索引的 25 张验证表单。中文有一张渐进式 JPEG，PaddleOCR 的底层解码器提示数据段提前结束并返回识别结果，MoonGlyph 返回解码错误。这一页留在主表评分中。只看均能解码的 24 张中文表单，完整字符错误率分别为 45.32% 和 38.88%。整页指标同时反映识别和拼接顺序。
+
+冷请求从进程启动计到收到结果，权重已下载。固定取合并清单中索引 0、4、8、12、20、30 的图，每图对每一方测三次，交替运行，先取每张图的中位数再求和。驻留测试使用相同的 6 张图，每轮各启动一个进程，先处理一次首图预热，再计量相邻 JSON 结果的到达间隔。两项均为单机测量。
+
+按文末命令准备英文确认集和 XFUND 权重，对中文验证集加 `--xfund-phase 0` 输出到 `.assets/release-zh-even`。下面合并两份清单并校验 PaddleOCR 的模型归档。
+
+```sh
+python3 -m venv .assets/paddle-native-venv
+python=.assets/paddle-native-venv/bin/python
+"$python" -m pip install 'paddleocr==3.7.0' 'paddlex==3.7.2' 'paddlepaddle==3.3.1' 'rapidfuzz==3.14.5'
+out=.assets/paddle-native-eval
+mkdir -p "$out"
+"$python" - "$out" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+out = Path(sys.argv[1])
+cases = []
+for language, directory in (("en", "release-en-confirm"), ("zh", "release-zh-even")):
+    pages = json.loads((Path(".assets") / directory / "cases.json").read_text())
+    cases.extend({**page, "language": language} for page in pages)
+paths = [page["image"] for page in cases]
+for file, records in (("cases", cases), ("paths", paths),
+                      ("cold-paths", [paths[i] for i in (0, 4, 8, 12, 20, 30)])):
+    (out / f"{file}.json").write_text(json.dumps(records))
+PY
+models="$PWD/.assets/paddle-native-models"
+mkdir -p "$models"
+base=https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
+for kind in det rec; do
+  name="PP-OCRv6_tiny_${kind}_infer.tar"
+  curl -fL "$base/$name" -o "$models/$name"
+done
+(cd "$models" && sha256sum -c <<'EOF'
+33a23c5e18d83208f9eeeccd00ed789af891786ac9255c83aeb2495b3db9ce63  PP-OCRv6_tiny_det_infer.tar
+54403af57bc53981d3dce091c6c80dfc5ae30d58495541777126a54bac450604  PP-OCRv6_tiny_rec_infer.tar
+EOF
+) || exit 1
+for kind in det rec; do tar -xf "$models/PP-OCRv6_tiny_${kind}_infer.tar" -C "$models"; done
+export PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+NATIVE=./moonglyph-ocr-linux-x86_64/moonglyph-ocr
+/usr/bin/time -f '%M %e' -o "$out/paddle-process.txt" taskset -c 2 "$python" \
+  benchmarks/paddle_native.py "$out/cases.json" --warmup 1 --no-mkldnn \
+  --detector-dir "$models/PP-OCRv6_tiny_det_infer" \
+  --recognizer-dir "$models/PP-OCRv6_tiny_rec_infer" > "$out/paddle.ndjson"
+/usr/bin/time -f '%M %e' -o "$out/moon-process.txt" taskset -c 2 \
+  "$NATIVE" --preset document --batch "$out/paths.json" > "$out/moon.ndjson" || test "$?" -eq 1
+"$python" benchmarks/release_scores.py "$out/cases.json" --group-by language \
+  "moon=$out/moon.ndjson" "paddle=$out/paddle.ndjson"
+"$python" benchmarks/paddle_native_compare.py "$NATIVE" "$out/cold-paths.json" \
+  --core 2 --no-mkldnn --detector-dir "$models/PP-OCRv6_tiny_det_infer" \
+  --recognizer-dir "$models/PP-OCRv6_tiny_rec_infer" > "$out/cold.ndjson"
+"$python" benchmarks/paddle_native_compare.py "$NATIVE" "$out/cold-paths.json" \
+  --resident --core 2 --no-mkldnn --detector-dir "$models/PP-OCRv6_tiny_det_infer" \
+  --recognizer-dir "$models/PP-OCRv6_tiny_rec_infer" > "$out/resident.ndjson"
+```
+
 ## HierText 全量回归
 
 在发行归档中的 CLI 用两种预设跑完全部 1,634 张图。Ocrs 为相同清单和固定模型的存档输出。全量包含工程调优用过的页，按标注数组拼接参考文本。HierText 文档明确指出行列表可能偏离实际阅读顺序。下表按 NFC 和空白归一化，单字符规范化与旧报告有细微差别。 [HierText 标注说明](https://github.com/google-research-datasets/hiertext#annotations)

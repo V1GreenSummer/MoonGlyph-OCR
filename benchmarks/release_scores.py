@@ -1,7 +1,7 @@
 """Score page coverage, transcription and block reading order from OCR logs."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import combinations
 import json
 from pathlib import Path
@@ -107,6 +107,8 @@ def score(manifest, logs):
     shared = Counter()
     if len(all_orders) > 1 and all(all_orders):
         for page in manifest:
+            if "blocks" not in page:
+                continue
             orders = [engine[page["image"]] for engine in all_orders]
             common = sorted(set.intersection(*(set(order) for order in orders)))
             shared["blocks"] += len(common)
@@ -122,6 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("logs", nargs="+", help="NAME=LOG.ndjson or NAME=PART1.ndjson,PART2.ndjson")
+    parser.add_argument("--group-by", help="score each distinct value of this manifest field")
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     logs = {}
@@ -130,7 +133,14 @@ def main():
         if not name or name in logs:
             parser.error("each log needs a unique engine name")
         logs[name] = read_logs(paths, manifest)
-    print(json.dumps(score(manifest, logs), ensure_ascii=False))
+    if args.group_by:
+        groups = defaultdict(list)
+        for page in manifest:
+            groups[page[args.group_by]].append(page)
+        report = {name: score(pages, logs) for name, pages in groups.items()}
+    else:
+        report = score(manifest, logs)
+    print(json.dumps(report, ensure_ascii=False))
 
 
 if __name__ == "__main__":
