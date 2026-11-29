@@ -85,11 +85,13 @@ def handwriting_case(directory, sample):
     return {"id": path.stem, "image": str(path), "kind": "handwriting", "reference": row["text"]}
 
 
-def table_cases(directory, annotations, images, *, per_kind=6, skip_per_kind=0):
+def table_cases(directory, annotations, images, *, per_kind=6, skip_per_kind=0, indices=None):
     with annotations.open(encoding="utf-8") as source:
         rows = {row["image_name"]: (index, row) for index, row in enumerate(map(json.loads, source))}
     selected = []
     counts = Counter()
+    wanted = 2 * per_kind if indices is None else len(indices)
+    remaining = None if indices is None else set(indices)
     with tarfile.open(images, "r|gz") as archive:
         for member in archive:
             name = Path(member.name).name
@@ -97,11 +99,16 @@ def table_cases(directory, annotations, images, *, per_kind=6, skip_per_kind=0):
                 continue
             index, row = rows[name]
             kind = row["type"]
-            if kind not in ("simple", "complex") or counts[kind] == skip_per_kind + per_kind:
-                continue
-            counts[kind] += 1
-            if counts[kind] <= skip_per_kind:
-                continue
+            if remaining is None:
+                if kind not in ("simple", "complex") or counts[kind] == skip_per_kind + per_kind:
+                    continue
+                counts[kind] += 1
+                if counts[kind] <= skip_per_kind:
+                    continue
+            else:
+                if index not in remaining:
+                    continue
+                remaining.remove(index)
             table = TableReference()
             table.feed(row["gt_table"])
             if not any(table.cells):
@@ -115,8 +122,10 @@ def table_cases(directory, annotations, images, *, per_kind=6, skip_per_kind=0):
                 "reference": " ".join(table.cells), "cells": len(table.cells),
                 "merged": table.merged, "source_name": name, "table_type": kind,
             })
-            if len(selected) == 2 * per_kind:
+            if len(selected) == wanted:
                 return selected
+    if remaining is not None:
+        raise ValueError(f"table image archive is missing annotation indices: {sorted(remaining)}")
     raise ValueError(f"incomplete table sample: {dict(counts)}")
 
 

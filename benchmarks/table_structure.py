@@ -74,12 +74,17 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--per-kind", type=int, default=6)
     parser.add_argument("--skip-per-kind", type=int, default=0)
+    parser.add_argument("--indices", type=int, nargs="+", metavar="ROW",
+                        help="select these zero-based annotation rows")
     args = parser.parse_args()
     if args.per_kind < 1 or args.skip_per_kind < 0:
         parser.error("choose a positive sample count and a nonnegative skip count")
+    if args.indices is not None and min(args.indices) < 0:
+        parser.error("annotation row indices must be nonnegative")
     args.output.mkdir()
     cases = table_cases(args.output, args.annotations, args.images_archive,
-                        per_kind=args.per_kind, skip_per_kind=args.skip_per_kind)
+                        per_kind=args.per_kind, skip_per_kind=args.skip_per_kind,
+                        indices=set(args.indices) if args.indices is not None else None)
     with args.annotations.open(encoding="utf-8") as source:
         references = {row["image_name"]: row["gt_table"] for row in map(json.loads, source)}
     counts = {"simple": Counter(), "complex": Counter()}
@@ -96,7 +101,7 @@ def main():
             prediction = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         reference = TableGrid(references[case["source_name"]])
         counts[case["table_type"]].update(score(reference, prediction))
-    if sum(group["failed"] for group in counts.values()) == len(cases):
+    if args.indices is None and sum(group["failed"] for group in counts.values()) == len(cases):
         raise RuntimeError(f"All table requests failed. Check the stderr logs in {args.output}")
     print(json.dumps(counts, indent=2))
 

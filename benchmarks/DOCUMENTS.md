@@ -411,6 +411,29 @@ python benchmarks/table_localization.py .assets/table-pages/confirmation/cases.j
 
 复测补充组时，将清单输出到另一个目录，加入 `--per-kind 6`，并用两次 `--exclude` 分别传入开发组与确认组清单。用同一评分脚本合并计算两个新清单的页面计数。
 
+### 密集表格的分段恢复
+
+v0.14.0 在 SLANet 输出用完 501 个位置且仍无结束标记时，最多尝试表格中段的三个横向空隙。两段都要正常结束，列数要相同，切分边界附近的列中心还要对齐。拼接后统一回填 OCR 文字，并将单元格边框换算到原始页面像素。
+
+上节 ADIP-DocLayNet-English 确认组的第 1762 行是一个 31 行、17 列的数值表。两套 SLANet 权重在 v0.13.0 上都用完了输出额度。候选版的 Linux 和 Chromium 从整页定位后都返回了 527 个单元格，人工核对了行列数和末行。在 45 行、10 列的合成表格上，Linux 与 Chromium 均返回 450 个单元格，末行十个值全部正确。
+
+另取 13 张估算结构序列长度接近或超过 500 的 PubTabNet 派生测试图。以 HTML 标注为参照，对比 v0.13.0 和 v0.14.0，使用同一套 SLANet Plus 模型、Form 预设。 [数据集固定版本](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)
+
+| 指标 | v0.13.0 Linux | v0.14.0 Linux | v0.14.0 Chromium |
+| --- | ---: | ---: | ---: |
+| 返回结构 | 0 / 13 | 7 / 13 | 7 / 13 |
+| 行列与合并关系整表完全匹配 | 0 / 13 | 2 / 13 | 2 / 13 |
+| 与标注位置、跨度匹配的单元格 | 0 / 5,922 | 3,142 / 5,922 | 3,142 / 5,922 |
+| 非空参考单元格文字完全正确 | 0 / 4,343 | 1,887 / 4,343 | 1,889 / 4,343 |
+
+另用 40 张常规 PubTabNet 表格在 Linux 上执行两版，结构和文字 JSON 逐字节一致。
+
+```sh
+python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
+  slanet-plus-portable.onnx .assets/dense-table-score \
+  --indices 103 1519 1650 1801 2808 3251 3681 4429 4686 6293 6957 7617 8286
+```
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。
