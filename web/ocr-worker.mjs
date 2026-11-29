@@ -48,6 +48,9 @@ self.addEventListener("message", async ({ data: { method, input } }) => {
       case "pixels":
         result = await engine.recognizeImageData(input);
         break;
+      case "table-pixels":
+        result = await engine.recognizeTableImageData(input.image, { region: input.region });
+        break;
       case "close":
         await engine.close();
         break;

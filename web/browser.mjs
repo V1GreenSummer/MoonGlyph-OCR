@@ -136,7 +136,7 @@ async function pdfTextRegions(page, viewport, width, height, pdfjs, signal) {
   return lines.length ? lines : undefined;
 }
 
-async function recognizePdf(recognizePixels, source, {
+async function recognizePdfPages(recognizePage, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
   rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false,
 } = {}) {
@@ -214,10 +214,11 @@ async function recognizePdf(recognizePixels, source, {
             // Preview encoding has captured its bitmap. Release the render canvas before inference.
             canvas.width = canvas.height = 0;
             // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
-            const [ocr, preview] = await Promise.allSettled([regions ?? recognizePixels(pixels, signal), previewTask]);
+            const content = regions ? { regions } : recognizePage(pixels, signal);
+            const [ocr, preview] = await Promise.allSettled([content, previewTask]);
             if (ocr.status === "rejected") throw ocr.reason;
             if (preview.status === "rejected") throw preview.reason;
-            const result = { page, width, height, regions: ocr.value };
+            const result = { page, width, height, ...ocr.value };
             pages.push(result);
             signal?.throwIfAborted();
             if (onPage) await onPage(result, preview.value, end - firstPage + 1);
@@ -273,7 +274,7 @@ export async function createBrowserOcr({
     }
   }
   await getWorker();
-  async function recognizePixels(image, signal) {
+  async function recognizePixels(image, signal, tableOptions) {
     signal?.throwIfAborted();
     const current = await getWorker();
     signal?.throwIfAborted();
@@ -283,7 +284,10 @@ export async function createBrowserOcr({
     };
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      return await current.call("pixels", image, [image.data.buffer]);
+      const buffers = [image.data.buffer];
+      return await (tableOptions === undefined
+        ? current.call("pixels", image, buffers)
+        : current.call("table-pixels", { image, region: tableOptions.region }, buffers));
     } finally {
       signal?.removeEventListener("abort", abort);
     }
@@ -310,7 +314,22 @@ export async function createBrowserOcr({
           options.orientationModel || (options.rotation ?? 0) !== 0)) {
         throw new Error("PDF text-layer extraction requires line boxes without OCR character or orientation filters");
       }
-      return recognizePdf(recognizePixels, source, pdfOptions);
+      return recognizePdfPages(async (image, signal) => ({
+        regions: await recognizePixels(image, signal),
+      }), source, pdfOptions);
+    }),
+    recognizePdfTable: (source, {
+      page, region, pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal,
+    } = {}) => enqueue(async () => {
+      if (!Number.isInteger(page) || page < 1 || page > 100) {
+        throw new RangeError("PDF table recognition requires an integer page number from 1 to 100");
+      }
+      const [result] = await recognizePdfPages(async (image, signal) => ({
+        table: await recognizePixels(image, signal, { region }),
+      }), source, {
+        pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal, firstPage: page, lastPage: page,
+      });
+      return result;
     }),
     close() {
       closing ??= pending.then(async () => {

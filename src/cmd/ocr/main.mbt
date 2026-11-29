@@ -21,6 +21,7 @@ priv struct ModelOptions {
   orientation_path : String?
   table_path : String?
   table_region : @pipeline.Box?
+  table_page : Int32?
   pdf_raster_long_edge : Int32
   prefer_pdf_text_layer : Bool
   recover_empty : Bool
@@ -88,7 +89,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with an upright image for cell JSON.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in a full image.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -107,6 +108,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut orientation_path = None
   let mut table_path = None
   let mut table_region = None
+  let mut table_page = None
   let mut pdf_raster_long_edge = None
   let mut prefer_pdf_text_layer = false
   let mut recover_empty = false
@@ -117,6 +119,19 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     index += 1
     if !literal {
       match option {
+        "--table-page" => {
+          let message = "--table-page requires one PDF page number from 1 to 100"
+          guard table_page is None && options.get(index) is Some(value) else {
+            raise InvalidUsage(message)
+          }
+          let page = @string.parse_int(value) catch {
+            _ => raise InvalidUsage(message)
+          }
+          guard page >= 1 && page <= 100 else { raise InvalidUsage(message) }
+          table_page = Some(page)
+          index += 1
+          continue
+        }
         "--table-region" => {
           guard table_region is None else {
             raise InvalidUsage("duplicate option: --table-region")
@@ -255,6 +270,12 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   if table_region is Some(_) && table_path is None {
     raise InvalidUsage("--table-region requires --table-model")
   }
+  if table_page is Some(_) && table_path is None {
+    raise InvalidUsage("--table-page requires --table-model")
+  }
+  if table_page is Some(_) && prefer_pdf_text_layer {
+    raise InvalidUsage("--table-page uses raster OCR")
+  }
   if table_path is Some(_) &&
     (
       manifest is Some(_) ||
@@ -263,7 +284,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
       rotation.unwrap_or(Unrotated).degrees() != 0
     ) {
     raise InvalidUsage(
-      "--table-model expects an upright table image and JSON output",
+      "--table-model expects a single upright image or PDF page and JSON output",
     )
   }
   let request = if manifest is Some(path) {
@@ -302,6 +323,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     orientation_path,
     table_path,
     table_region,
+    table_page,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
     prefer_pdf_text_layer,
     recover_empty,
@@ -426,8 +448,14 @@ async fn run_model(
         }
         stage("file read")
         let data = if options.table_path is Some(model_path) {
-          guard !is_pdf(input) else {
-            raise InvalidUsage("--table-model expects an upright image")
+          let image = match (is_pdf(input), options.table_page) {
+            (true, Some(page)) =>
+              render_pdf_table_page(input, page, options.pdf_raster_long_edge)
+            (true, None) =>
+              raise InvalidUsage("PDF table recognition requires --table-page")
+            (false, Some(_)) =>
+              raise InvalidUsage("--table-page requires PDF input")
+            (false, None) => input
           }
           let table = @neural.TableEngine::open(
             runtime_path=runtime,
@@ -436,13 +464,23 @@ async fn run_model(
           defer (table.close() catch { _ => () })
           let layout = engine.recognize_table(
             table,
-            input,
+            image,
             region?=options.table_region,
             detector_limit~,
             tile_size?,
             stage~,
           )
-          @utf8.encode((layout.to_json().stringify() + "\n")[:])
+          let result = match options.table_page {
+            Some(page) =>
+              Json::object({
+                "page": ToJson::to_json(page),
+                "width": ToJson::to_json(png_dimension(image, 16)),
+                "height": ToJson::to_json(png_dimension(image, 20)),
+                "table": layout.to_json(),
+              })
+            None => layout.to_json()
+          }
+          @utf8.encode((result.stringify() + "\n")[:])
         } else if is_pdf(input) {
           if line {
             raise InvalidUsage("the line preset expects an image cropped to one text line")

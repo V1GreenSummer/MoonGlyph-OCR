@@ -78,13 +78,10 @@ fn png_dimension(png : Bytes, offset : Int) -> Int {
 }
 
 ///|
-async fn recognize_pdf(
+async fn[T] with_pdf_file(
   input : Bytes,
-  raster_long_edge : Int32,
-  recognize : (Bytes) -> Array[@neural.TextRegion] raise,
-  prefer_text_layer~ : Bool,
-  words~ : Bool,
-) -> Array[RecognizedPage] {
+  run : async (String) -> T,
+) -> T {
   let file = @process.run(
     "mktemp",
     ["-t", "moonglyph-ocr.XXXXXXXX"],
@@ -94,38 +91,68 @@ async fn recognize_pdf(
     ignore(@process.run("rm", ["-f", "--", file])) catch { _ => () }
   })
   @fs.write_bytes_to_file(file, input)
-  let report = run_pdf_tool("pdfinfo", if prefer_text_layer { ["-f", "1", "-l", "100", file] } else { [file] })
-  let info = @utf8.decode(report[:])
-  let total = read_page_count(info)
-  let rotations = if prefer_text_layer { pdf_page_rotations(info, total) } else { None }
-  let image_pages = if rotations is Some(_) &&
-    read_pdf_metadata("pdfimages", ["-list", file]) is Some(metadata) {
-    image_page_numbers(metadata, total)
-  } else {
-    None
-  }
-  let pages = []
-  let scale = raster_long_edge.to_string()
-  for number in 1..=total {
-    let page = number.to_string()
-    if rotations is Some(rotations) && image_pages is Some(images) && !images.contains(number) &&
-      read_pdf_metadata("pdftotext", ["-tsv", "-enc", "UTF-8", "-f", page, "-l", page, file, "-"]) is Some(metadata) &&
-      parse_pdf_text_page(metadata, number, raster_long_edge, words, rotations[number - 1]) is Some(text_page) {
-      pages.push(text_page)
-      continue
+  run(file)
+}
+
+///|
+async fn raster_pdf_page(file : String, number : Int, long_edge : Int) -> Bytes {
+  let page = number.to_string()
+  run_pdf_tool("pdftoppm", [
+    "-f", page, "-l", page, "-singlefile", "-scale-to", long_edge.to_string(), "-png", file,
+  ])
+}
+
+///|
+async fn render_pdf_table_page(input : Bytes, number : Int, long_edge : Int) -> Bytes {
+  with_pdf_file(input, file => {
+    let report = run_pdf_tool("pdfinfo", [file])
+    let total = read_page_count(@utf8.decode(report[:]))
+    guard number >= 1 && number <= total else {
+      raise PdfFailure("table page \{number} is outside the PDF's \{total} pages")
     }
-    let png = run_pdf_tool("pdftoppm", [
-      "-f", page, "-l", page, "-singlefile", "-scale-to", scale, "-png", file,
-    ])
-    let regions = recognize(png)
-    pages.push({
-      number,
-      width: png_dimension(png, 16),
-      height: png_dimension(png, 20),
-      regions,
-    })
-  }
-  pages
+    raster_pdf_page(file, number, long_edge)
+  })
+}
+
+///|
+async fn recognize_pdf(
+  input : Bytes,
+  raster_long_edge : Int32,
+  recognize : (Bytes) -> Array[@neural.TextRegion] raise,
+  prefer_text_layer~ : Bool,
+  words~ : Bool,
+) -> Array[RecognizedPage] {
+  with_pdf_file(input, file => {
+    let report = run_pdf_tool("pdfinfo", if prefer_text_layer { ["-f", "1", "-l", "100", file] } else { [file] })
+    let info = @utf8.decode(report[:])
+    let total = read_page_count(info)
+    let rotations = if prefer_text_layer { pdf_page_rotations(info, total) } else { None }
+    let image_pages = if rotations is Some(_) &&
+      read_pdf_metadata("pdfimages", ["-list", file]) is Some(metadata) {
+      image_page_numbers(metadata, total)
+    } else {
+      None
+    }
+    let pages = []
+    for number in 1..=total {
+      let page = number.to_string()
+      if rotations is Some(rotations) && image_pages is Some(images) && !images.contains(number) &&
+        read_pdf_metadata("pdftotext", ["-tsv", "-enc", "UTF-8", "-f", page, "-l", page, file, "-"]) is Some(metadata) &&
+        parse_pdf_text_page(metadata, number, raster_long_edge, words, rotations[number - 1]) is Some(text_page) {
+        pages.push(text_page)
+        continue
+      }
+      let png = raster_pdf_page(file, number, raster_long_edge)
+      let regions = recognize(png)
+      pages.push({
+        number,
+        width: png_dimension(png, 16),
+        height: png_dimension(png, 20),
+        regions,
+      })
+    }
+    pages
+  })
 }
 
 ///|

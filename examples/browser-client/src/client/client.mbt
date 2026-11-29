@@ -116,6 +116,28 @@ pub fn read_pdf_at_size(
 }
 
 ///|
+#export_name("readPdfTable")
+pub fn read_pdf_table(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+  page : Int32,
+  region : @browser.Bounds,
+  raster_long_edge : Int32,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let result = engine.recognize_pdf_table(
+      file,
+      pdf_module_url="./ocr/pdfjs/pdf.mjs",
+      pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+      page~,
+      region~,
+      raster_long_edge~,
+    )
+    ToJson::to_json(result).stringify()
+  })
+}
+
+///|
 #export_name("readPdfWithProgress")
 pub fn read_pdf_with_progress(
   engine : @browser.Engine,

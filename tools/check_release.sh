@@ -70,6 +70,7 @@ web=$output/web-package
 python - "$output" <<'PY'
 import sys
 import json
+import zlib
 from io import BytesIO
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -134,6 +135,18 @@ def write_pdf(name, objects):
 write_pdf("mixed.pdf", objects)
 objects[2] = objects[2].replace(b"/Contents", b"/Rotate 90 /Contents")
 write_pdf("mixed-rotated.pdf", objects)
+
+with Image.open(output / "table-page.png") as table_page:
+    table_pixels = zlib.compress(table_page.tobytes())
+table_sheet = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 930 600] /Resources << /XObject << /Im 5 0 R >> >> /Contents %d 0 R >>"
+write_pdf("table-page.pdf", [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    table_sheet % 6, table_sheet % 7,
+    stream(table_pixels, b"/Type /XObject /Subtype /Image /Width 930 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode"),
+    stream(b""),
+    stream(b"q 930 0 0 600 0 0 cm /Im Do Q"),
+])
 
 # ActualText supplies deterministic Chinese transcripts without a system CJK font.
 def invoice_text(lines):
@@ -203,6 +216,26 @@ for cell in table["cells"]:
             cell["bounds"][key] += offset
 assert from_page == table
 PY
+"$native/moonglyph-ocr" "$output/table-page.pdf" --preset form --table-model "$table_model" \
+  --table-page 2 --pdf-raster-long-edge 930 --table-region 147,93,787,453 >"$output/pdf-table.json"
+pdftoppm -f 2 -l 2 -scale-to 930 -singlefile -png "$output/table-page.pdf" >"$output/pdf-table-reference.png"
+"$native/moonglyph-ocr" "$output/pdf-table-reference.png" --preset form --table-model "$table_model" \
+  --table-region 147,93,787,453 >"$output/pdf-table-reference.json"
+python - "$output/pdf-table.json" "$output/pdf-table-reference.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source, open(sys.argv[2]) as reference:
+    result = json.load(source)
+    assert result == {"page": 2, "width": 930, "height": 600, "table": json.load(reference)}
+assert next(cell for cell in result["table"]["cells"] if (cell["row"], cell["column"]) == (1, 0))["text"] == "Apple"
+PY
+if "$native/moonglyph-ocr" "$output/table-page.pdf" --table-model "$table_model" --table-page 3 \
+    >"$output/pdf-table-invalid.json" 2>"$output/pdf-table-invalid.log"; then
+  echo 'Native OCR accepted a nonexistent table page' >&2
+  exit 1
+fi
+grep -F "table page 3 is outside the PDF's 2 pages" "$output/pdf-table-invalid.log"
 "$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
 "$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
 cmp "$output/pdf.json" "$output/pdf-stdin.json"
@@ -343,6 +376,7 @@ node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
   MOONBIT_OCR_TEST_TABLE_PAGE="$output/table-page.png" \
+  MOONBIT_OCR_TEST_TABLE_PDF="$output/table-page.pdf" \
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"

@@ -17,14 +17,16 @@ const routes = new Map([
 const tableModel = process.env.MOONBIT_OCR_TEST_TABLE_MODEL;
 const tableImage = process.env.MOONBIT_OCR_TEST_TABLE_IMAGE;
 const tablePage = process.env.MOONBIT_OCR_TEST_TABLE_PAGE;
+const tablePdf = process.env.MOONBIT_OCR_TEST_TABLE_PDF;
 const recoveryImage = process.env.MOONBIT_OCR_TEST_RECOVERY_IMAGE;
 if (recoveryImage) routes.set("/small-print.png", resolve(recoveryImage));
 if (tableModel && tableImage) {
   routes.set("/table-model.onnx", resolve(tableModel));
   routes.set("/table-sample.png", resolve(tableImage));
   if (tablePage) routes.set("/table-page.png", resolve(tablePage));
+  if (tablePdf) routes.set("/table-page.pdf", resolve(tablePdf));
 }
-if (pdfs.length) {
+if (pdfs.length || tablePdf) {
   for (const asset of ["pdf.mjs", "pdf.worker.mjs"]) {
     routes.set("/ocr/pdfjs/" + asset, join(root, "ocr", "pdfjs", asset));
   }
@@ -74,21 +76,35 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     assert.ok(recovery.after.some(region => region.text === "Recovery check"));
   }
   if (tableModel && tableImage) {
-    const { table, fromPage, invalid } = await page.evaluate(async (testPage) => {
-      const { openTableOcr, readTable, readTableRegion, closeOcr } = await import("/client.mjs");
+    const { table, fromPage, invalid, fromPdf, invalidPage, cancelled } = await page.evaluate(async ({ imagePage, pdfPage }) => {
+      const { openTableOcr, readTable, readTableRegion, readPdfTable, closeOcr } = await import("/client.mjs");
       const engine = await openTableOcr("/ocr/browser.mjs", "/table-model.onnx");
       try {
         const table = JSON.parse(await readTable(engine, "/table-sample.png"));
-        if (!testPage) return { table };
+        if (!imagePage) return { table };
         const invalid = await engine.recognizeTable("/table-page.png", {
           region: { left: 147, top: 93, right: 931, bottom: 453 },
         }).then(() => null, error => error.name);
         const fromPage = JSON.parse(await readTableRegion(engine, "/table-page.png", 147, 93, 787, 453));
-        return { table, fromPage, invalid };
+        if (!pdfPage) return { table, fromPage, invalid };
+        const region = { left: 147, top: 93, right: 787, bottom: 453 };
+        const pdfOptions = {
+          pdfModuleUrl: "/ocr/pdfjs/pdf.mjs", pdfWorkerUrl: "/ocr/pdfjs/pdf.worker.mjs",
+          rasterLongEdge: 930, region,
+        };
+        const invalidPage = await engine.recognizePdfTable("/table-page.pdf", { ...pdfOptions, page: 3 })
+          .then(() => null, error => error.name);
+        const controller = new AbortController();
+        controller.abort();
+        const cancelled = await engine.recognizePdfTable("/table-page.pdf", {
+          ...pdfOptions, page: 2, signal: controller.signal,
+        }).then(() => null, error => error.name);
+        const fromPdf = JSON.parse(await readPdfTable(engine, "/table-page.pdf", 2, region, 930));
+        return { table, fromPage, invalid, fromPdf, invalidPage, cancelled };
       } finally {
         await closeOcr(engine);
       }
-    }, Boolean(tablePage));
+    }, { imagePage: Boolean(tablePage), pdfPage: Boolean(tablePdf) });
     assert.deepEqual([table.rows, table.columns], [3, 2]);
     assert.equal(table.cells.length, 6);
     assert.equal(table.cells.find(cell => cell.row === 1 && cell.column === 0).text, "Apple");
@@ -103,6 +119,11 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
         }
       }
       assert.deepEqual(fromPage, table);
+    }
+    if (tablePdf) {
+      assert.equal(invalidPage, "RangeError");
+      assert.equal(cancelled, "AbortError");
+      assert.deepEqual(fromPdf, { page: 2, width: 930, height: 600, table: fromPage });
     }
   }
   for (const pdf of pdfs) {

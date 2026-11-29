@@ -62,6 +62,15 @@ pub(all) struct Table {
 }
 
 ///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PdfTablePage {
+  page : Int32
+  width : Int32
+  height : Int32
+  table : Table
+}
+
+///|
 #external
 pub type PdfCancellation
 
@@ -174,6 +183,44 @@ pub async fn Engine::recognize_table(
 ) -> Table {
   let bounds = region.map(box => ToJson::to_json(box).stringify()).unwrap_or("")
   @json.from_json(@json.parse(recognize_table_json(self, image, bounds).wait()))
+}
+
+///|
+extern "js" fn recognize_pdf_table_json(
+  engine : Engine,
+  source : ImageSource,
+  module_url : String,
+  worker_url : String,
+  page : Int32,
+  region : String,
+  raster_long_edge : Int32,
+  cancellation : PdfCancellation,
+) -> @js_async.Promise[String] =
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, page, region, rasterLongEdge, cancellation) =>
+  #|   JSON.stringify(await engine.recognizePdfTable(source, {
+  #|     pdfModuleUrl, pdfWorkerUrl, page, region: region ? JSON.parse(region) : undefined,
+  #|     rasterLongEdge, signal: cancellation.signal,
+  #|   }))
+
+///|
+/// Recognize a table on a 1-based PDF page. The optional region and cell bounds
+/// use rendered page pixels at the given long edge.
+pub async fn Engine::recognize_pdf_table(
+  self : Engine,
+  source : ImageSource,
+  pdf_module_url~ : String,
+  pdf_worker_url~ : String,
+  page~ : Int32,
+  region? : Bounds,
+  raster_long_edge~ : Int32 = 2400,
+  cancellation? : PdfCancellation,
+) -> PdfTablePage {
+  let bounds = region.map(box => ToJson::to_json(box).stringify()).unwrap_or("")
+  let result = recognize_pdf_table_json(
+    self, source, pdf_module_url, pdf_worker_url, page, bounds, raster_long_edge,
+    cancellation.unwrap_or(PdfCancellation::new()),
+  )
+  @json.from_json(@json.parse(result.wait()))
 }
 
 ///|

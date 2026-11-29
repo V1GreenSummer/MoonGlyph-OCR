@@ -330,6 +330,18 @@ export async function createOcr({
     return task;
   }
 
+  function prepareImageData({ width, height, data }) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) ||
+        width < 1 || height < 1 || Math.max(width, height) > 32768 ||
+        width * height > 16000000 ||
+        !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
+        data.byteLength !== width * height * 4) {
+      throw new RangeError("Invalid RGBA image size");
+    }
+    const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    return core.rgbaPage(rgba, width, height);
+  }
+
   return {
     recognize(encoded) {
       return enqueue(async () => core.decodePage(await readOcrInput(encoded)));
@@ -337,18 +349,11 @@ export async function createOcr({
     recognizeTable(encoded, { region } = {}) {
       return enqueue(async () => core.decodePage(await readOcrInput(encoded)), true, region);
     },
-    recognizeImageData({ width, height, data }) {
-      return enqueue(() => {
-        if (!Number.isInteger(width) || !Number.isInteger(height) ||
-            width < 1 || height < 1 || Math.max(width, height) > 32768 ||
-            width * height > 16000000 ||
-            !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
-            data.byteLength !== width * height * 4) {
-          throw new RangeError("Invalid RGBA image size");
-        }
-        const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        return core.rgbaPage(rgba, width, height);
-      });
+    recognizeImageData(image) {
+      return enqueue(() => prepareImageData(image));
+    },
+    recognizeTableImageData(image, { region } = {}) {
+      return enqueue(() => prepareImageData(image), true, region);
     },
     close() {
       closing ??= pending.then(async () => {
