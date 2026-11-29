@@ -79,6 +79,7 @@ form.addEventListener("submit", async (event) => {
         pdfModuleUrl: "./pdfjs/pdf.mjs",
         pdfWorkerUrl: "./pdfjs/pdf.worker.mjs",
         includePreview: true,
+        previewLongEdge: 960,
         signal: controller.signal,
         onPage(page, preview, total) {
           addPreview(preview, page);

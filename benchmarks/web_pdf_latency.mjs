@@ -4,12 +4,14 @@ import { measureBrowserPss, withBrowser } from "./web_host.mjs";
 const [, , modules, browser, baseline, candidate, sample, repetitions = "3", preset = "document", edge = "2400"] = process.argv;
 const count = Number(repetitions);
 const rasterLongEdge = Number(edge);
+const candidatePreview = Number(process.env.MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE ?? edge);
 if (!sample || !Number.isInteger(count) || count < 1 || !["fast", "document", "form"].includes(preset) ||
-    !Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
+    !Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400 ||
+    !Number.isInteger(candidatePreview) || candidatePreview < 1 || candidatePreview > 2400) {
   throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE|- CANDIDATE_SITE PDF [REPETITIONS] [PRESET] [CANDIDATE_RASTER_LONG_EDGE]");
 }
 
-async function trial(site, size) {
+async function trial(site, size, previewSize) {
   const routes = new Map([
     ["/sample.pdf", resolve(sample)],
     ...[
@@ -20,7 +22,7 @@ async function trial(site, size) {
     ].map(asset => ["/ocr/" + asset, resolve(site, "ocr", asset)]),
   ]);
   return withBrowser(resolve(modules), browser, routes, async page => {
-    const measure = () => page.evaluate(async ({ preset, size }) => {
+    const measure = () => page.evaluate(async ({ preset, size, previewSize }) => {
       const { createBrowserOcr } = await import("/ocr/browser.mjs");
       const engine = await createBrowserOcr({ preset, words: true });
       const longTasks = [];
@@ -28,6 +30,7 @@ async function trial(site, size) {
       const observer = new PerformanceObserver(list => longTasks.push(...list.getEntries().map(task => task.duration)));
       if (supportsLongTasks) observer.observe({ type: "longtask" });
       let firstPage;
+      let previewBytes = 0;
       const start = performance.now();
       try {
         const pages = await engine.recognizePdf("/sample.pdf", {
@@ -35,13 +38,18 @@ async function trial(site, size) {
           pdfWorkerUrl: "/ocr/pdfjs/pdf.worker.mjs",
           rasterLongEdge: size,
           includePreview: true,
-          onPage() { firstPage ??= performance.now() - start; },
+          previewLongEdge: previewSize,
+          onPage(_page, preview) {
+            firstPage ??= performance.now() - start;
+            previewBytes += preview?.size ?? 0;
+          },
         });
         const total = performance.now() - start;
         await new Promise(done => setTimeout(done, 50));
         return {
           first_page_ms: firstPage,
           total_ms: total,
+          preview_bytes: previewBytes,
           page_sizes: pages.map(({ width, height }) => [width, height]),
           page_text: pages.map(page => page.regions.map(region => region.text).join("\n")),
           main_thread_long_tasks_ms: supportsLongTasks ? longTasks : null,
@@ -50,7 +58,7 @@ async function trial(site, size) {
         observer.disconnect();
         await engine.close();
       }
-    }, { preset, size });
+    }, { preset, size, previewSize });
     if (process.env.MOONBIT_OCR_WEB_MEASURE_PSS !== "1") return measure();
     const { records, memory } = await measureBrowserPss(page, measure);
     return { ...records, memory };
@@ -65,7 +73,8 @@ for (let repeat = 0; repeat < count; repeat++) {
     else builds.unshift(["baseline", baseline]);
   }
   for (const [label, site] of builds) {
-    results[label].push(await trial(site, label === "candidate" ? rasterLongEdge : 2400));
+    results[label].push(await trial(site, label === "candidate" ? rasterLongEdge : 2400,
+      label === "candidate" ? candidatePreview : 2400));
   }
 }
 console.log(JSON.stringify(results, null, 2));

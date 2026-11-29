@@ -51,12 +51,35 @@ function sourceUrl(source) {
   return source;
 }
 
+function encodePng(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PDF preview failed")));
+  });
+}
+
+async function makePdfPreview(canvas, longEdge) {
+  const scale = longEdge / Math.max(canvas.width, canvas.height);
+  if (scale >= 1) return encodePng(canvas);
+  const preview = document.createElement("canvas");
+  preview.width = Math.max(1, Math.round(canvas.width * scale));
+  preview.height = Math.max(1, Math.round(canvas.height * scale));
+  try {
+    preview.getContext("2d").drawImage(canvas, 0, 0, preview.width, preview.height);
+    return await encodePng(preview);
+  } finally {
+    preview.width = preview.height = 0;
+  }
+}
+
 async function recognizePdf(recognizePixels, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
-  rasterLongEdge = 2400,
+  rasterLongEdge = 2400, previewLongEdge = rasterLongEdge,
 } = {}) {
   if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
     throw new RangeError("PDF raster long edge must be an integer from 320 to 2400");
+  }
+  if (!Number.isInteger(previewLongEdge) || previewLongEdge < 1 || previewLongEdge > 2400) {
+    throw new RangeError("PDF preview long edge must be an integer from 1 to 2400");
   }
   if (!pdfModuleUrl || !pdfWorkerUrl) {
     throw new TypeError("PDF recognition requires PDF.js module and worker URLs");
@@ -101,20 +124,26 @@ async function recognizePdf(recognizePixels, source, {
               const context = canvas.getContext("2d", { willReadFrequently: true });
               renderTask = input.render({ canvas, canvasContext: context, viewport });
               await renderTask.promise;
-              const regions = await recognizePixels(context.getImageData(0, 0, canvas.width, canvas.height), signal);
-              const result = { page, width: canvas.width, height: canvas.height, regions };
-              pages.push(result);
-              if (onPage) {
-                const preview = includePreview ? await new Promise((resolve, reject) => {
-                  canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PDF preview failed")));
-                }) : undefined;
-                signal?.throwIfAborted();
-                await onPage(result, preview, end - firstPage + 1);
-              }
-              signal?.throwIfAborted();
             } finally {
+              renderTask = undefined;
               input.cleanup();
             }
+            signal?.throwIfAborted();
+            const { width, height } = canvas;
+            const pixels = canvas.getContext("2d").getImageData(0, 0, width, height);
+            const previewTask = onPage && includePreview ? makePdfPreview(canvas, previewLongEdge) : undefined;
+            // Preview encoding has captured its bitmap. Release the render canvas before inference.
+            canvas.width = canvas.height = 0;
+            // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
+            const [ocr, preview] = await Promise.allSettled([recognizePixels(pixels, signal), previewTask]);
+            if (ocr.status === "rejected") throw ocr.reason;
+            if (preview.status === "rejected") throw preview.reason;
+            const regions = ocr.value;
+            const result = { page, width, height, regions };
+            pages.push(result);
+            signal?.throwIfAborted();
+            if (onPage) await onPage(result, preview.value, end - firstPage + 1);
+            signal?.throwIfAborted();
           }
           return pages;
         } finally {

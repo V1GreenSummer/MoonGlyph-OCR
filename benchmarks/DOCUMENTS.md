@@ -69,6 +69,29 @@ MOONBIT_OCR_WEB_MEASURE_PSS=1 node benchmarks/web_pdf_latency.mjs \
   .assets/pdf-real/scans.pdf 2 document 1600
 ```
 
+### PDF 预览开销
+
+JavaScript 的 `previewLongEdge` 可单独设置预览图的长边上限，取值为 1 至 2,400 像素，默认跟随 `rasterLongEdge`。网页演示使用 960 像素预览，OCR 仍按原来的 2,400 像素页图识别。回调的页尺寸和文字坐标以 OCR 页图为准。页面渲染结束后释放 PDF.js 页资源，OCR Worker 使用转移过去的像素继续推理。 [PDF.js 页资源接口](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib-PDFPageProxy.html)
+
+在同一份八页扫描 PDF 上交替跑两轮 Linux Chromium 156。两边都以 2,400 像素识别，逐页文字和返回的 OCR 页尺寸一致。
+
+| 指标 | v0.4.0 全尺寸预览 | 960 像素预览 |
+| --- | ---: | ---: |
+| 八页 PNG 总量 | 8.93 MiB | **3.20 MiB** |
+| 首页用时中位数 | 4.83 秒 | 5.15 秒 |
+| 整份用时中位数 | 26.40 秒 | 27.65 秒 |
+| Chromium 峰值 PSS 中位数 | 681 MiB | 680 MiB |
+
+八页 PNG 总量降低 64.2%。两轮桌面测试主要量化预览体积和端到端耗时，峰值 PSS 的轮间差异大于两组中位数的差值。
+
+复跑时令 `BASELINE_SITE` 和 `CANDIDATE_SITE` 分别指向两个浏览器集成示例目录，静态资产位于各自的 `ocr/`。
+
+```sh
+MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=960 \
+  node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" \
+  "$BASELINE_SITE" "$CANDIDATE_SITE" .assets/pdf-real/scans.pdf 2 document 2400
+```
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)

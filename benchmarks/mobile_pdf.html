@@ -15,6 +15,7 @@
   <label>Browser and version <input name="browser" required></label>
   <label>Build tag or commit <input name="build" required></label>
   <label>PDF raster long edge in pixels <input name="raster" type="number" min="320" max="2400" step="1" value="2400" required></label>
+  <label>Preview long edge in pixels <input name="preview" type="number" min="1" max="2400" step="1" value="960" required></label>
   <label>Scan PDF <input type="file" name="sample" accept=".pdf,application/pdf" required></label>
   <button>Run once</button>
   <button id="cancel" type="button" disabled>Cancel</button>
@@ -51,6 +52,7 @@
       user_agent: navigator.userAgent,
       input_bytes: sample.size,
       raster_long_edge: Number(fields.get("raster")),
+      preview_long_edge: Number(fields.get("preview")),
       pages: [],
     };
     const round = Math.round;
@@ -81,6 +83,7 @@
       frame = requestAnimationFrame(observeFrame);
       await engine.recognizePdf(sample, {
         rasterLongEdge: result.raster_long_edge,
+        previewLongEdge: result.preview_long_edge,
         pdfModuleUrl: "./pdfjs/pdf.mjs",
         pdfWorkerUrl: "./pdfjs/pdf.worker.mjs",
         includePreview: true,

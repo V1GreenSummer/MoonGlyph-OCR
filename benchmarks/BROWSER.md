@@ -29,6 +29,8 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 
 同一设备和浏览器用同一份扫描 PDF 测三轮，每轮保持页面在前台，记录首轮的模型初始化用时，同时用三轮中位数汇总首页和整份 PDF 用时。比较两个构建时交替执行并记录构建标识，按相同缓存工况分组。`long_tasks: null` 表示浏览器未提供该指标；`max_animation_frame_gap_ms` 可以在 Safari 上记录，用于查看识别期间动画帧的最大间隔。这个测试包含预览图生成，页面只显示进度和测量结果。
 
+评测页可分别设置 OCR 页图和预览图的长边。固定 OCR 长边并调整预览长边，即可只比较预览尺寸带来的开销。复测 v0.4.0 时，预览使用 OCR 页图的尺寸。
+
 ## 与 PaddleOCR.js 的同机对照
 
 使用同一版桌面 Chromium 和同一台 Intel Core Ultra 9 285K。两边都用单线程 WASM，在专用 Worker 中推理，经本地 HTTP 加载模型，不访问公网。样本为 ADIP-DocLayNet-English 的 12 页确认集和 XFUND 的 25 页中文表单。每个引擎跑两个新浏览器实例，轮换执行顺序。两边都使用 PP-OCRv6 Tiny 系列。MoonGlyph OCR 使用随包的 ORT 转换权重、ONNX Runtime Web 1.30.0 和文档预设。PaddleOCR.js 0.4.2 使用其官方 ONNX 归档和 ONNX Runtime Web 1.31.1，保留 SDK 默认检测参数。结果比较的是两套可部署配置。

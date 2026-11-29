@@ -61,6 +61,9 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.ok(textPages.every(text => text.split("\n").includes(expected)));
     assert.equal(await page.locator("figure").filter({ has: page.locator(".preview span[title=Open]") }).count(), 2);
     await page.waitForFunction(() => [...document.querySelectorAll("figure img")].every(img => img.naturalWidth > 0));
+    assert.deepEqual(await page.locator("figure img").evaluateAll(
+      images => images.map(img => Math.max(img.naturalWidth, img.naturalHeight)),
+    ), [960, 960]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const lifecycle = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
@@ -102,17 +105,41 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         } catch (error) {
           invalidSize = error instanceof RangeError;
         }
-        const pageRange = await engine.recognizePdf("/sample.pdf", {
-          ...setup, firstPage: 2, lastPage: 2, rasterLongEdge: 1600,
-        });
-        return { seen, aborted, activeAborted, invalidSize,
+        let previewFailed = false;
+        const toBlob = HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.toBlob = callback => callback(null);
+        try {
+          await engine.recognizePdf("/sample.pdf", {
+            ...setup, firstPage: 1, lastPage: 1, includePreview: true, onPage() {},
+          });
+        } catch (error) {
+          previewFailed = error.message === "PDF preview failed";
+        } finally {
+          HTMLCanvasElement.prototype.toBlob = toBlob;
+        }
+        const previews = [];
+        const previewOptions = {
+          ...setup, firstPage: 2, lastPage: 2, rasterLongEdge: 1600, includePreview: true,
+          async onPage(_page, preview) {
+            const bitmap = await createImageBitmap(preview);
+            try {
+              previews.push(Math.max(bitmap.width, bitmap.height));
+            } finally {
+              bitmap.close();
+            }
+          },
+        };
+        const pageRange = await engine.recognizePdf("/sample.pdf", previewOptions);
+        const previewRange = await engine.recognizePdf("/sample.pdf", { ...previewOptions, previewLongEdge: 640 });
+        return { seen, aborted, activeAborted, invalidSize, previewFailed,
+          previews, sameRegions: JSON.stringify(previewRange) === JSON.stringify(pageRange),
           range: pageRange.map(page => [page.page, Math.max(page.width, page.height)]) };
       } finally {
         await engine.close();
       }
     });
     assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true,
-      invalidSize: true, range: [[2, 1600]] });
+      invalidSize: true, previewFailed: true, previews: [1600, 640], sameRegions: true, range: [[2, 1600]] });
   }
   for (const [file, message] of [[oversize, "4200"], [oversizedBytes, "64 MiB"]]) {
     if (!file) continue;
