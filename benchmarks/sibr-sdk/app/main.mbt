@@ -32,6 +32,9 @@ fn main raise {
       if @browser.extract_invoice_total(regions) is Some(amount) {
         values["合计金额"] = amount
       }
+      for field, value in @browser.extract_invoice_dates(regions) {
+        values[field.label()] = value
+      }
     }
     let result : Json = {
       "image": ToJson::to_json(image),

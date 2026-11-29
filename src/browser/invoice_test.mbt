@@ -23,10 +23,17 @@ test "invoice extraction accepts browser regions from one PDF page" {
         confidence: 0.99,
         words: [],
       },
+      {
+        text: "开票日期：2025年7月22日",
+        bounds: { left: 50, top: 120, right: 230, bottom: 140 },
+        confidence: 0.99,
+        words: [],
+      },
     ],
   }
   let fields = @browser.extract_invoice_identifiers(page.regions)
   assert_eq(fields.get(@invoice.InvoiceNumber), Some("00123456"))
   assert_eq(fields.get(@invoice.InvoiceCode), None)
   assert_eq(@browser.extract_invoice_total(page.regions), Some("123.45"))
+  assert_eq(@browser.extract_invoice_dates(page.regions).get(@invoice.IssueDate), Some("2025-07-22"))
 }

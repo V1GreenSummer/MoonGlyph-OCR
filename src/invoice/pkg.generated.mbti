@@ -8,11 +8,20 @@ import {
 // Values
 pub fn extract(Array[Line]) -> Map[Field, String]
 
+pub fn extract_dates(Array[Line]) -> Map[DateField, String]
+
 pub fn extract_total(Array[Line]) -> String?
 
 // Errors
 
 // Types and methods
+#derive(Eq, Hash)
+pub(all) enum DateField {
+  IssueDate
+  ChargeDate
+}
+pub fn DateField::label(Self) -> String
+
 #derive(Eq, Hash)
 pub(all) enum Field {
   InvoiceCode

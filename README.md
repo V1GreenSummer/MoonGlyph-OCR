@@ -75,6 +75,8 @@ fn invoice_number(regions : Array[@browser.Region]) -> String? {
 
 调用 `@browser.extract_invoice_total(regions)` 可读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
 
+从主分支构建时，可调用 `@browser.extract_invoice_dates(regions)` 读取开票日期和收费日期。结果保留票面日期精度，例如 `2025-07` 或 `2025-07-22`。 [日期接口与实测](benchmarks/DOCUMENTS.md#中文票据日期)
+
 ### JavaScript
 
 ```js

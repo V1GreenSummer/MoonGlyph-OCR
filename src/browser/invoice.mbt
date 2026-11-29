@@ -14,6 +14,12 @@ pub fn extract_invoice_total(regions : Array[Region]) -> String? {
 }
 
 ///|
+/// Extract printed issue and charge dates from one page's OCR regions.
+pub fn extract_invoice_dates(regions : Array[Region]) -> Map[@invoice.DateField, String] {
+  @invoice.extract_dates(invoice_lines(regions))
+}
+
+///|
 fn invoice_lines(regions : Array[Region]) -> Array[@invoice.Line] {
   regions.map(region => {
     let bounds = region.bounds

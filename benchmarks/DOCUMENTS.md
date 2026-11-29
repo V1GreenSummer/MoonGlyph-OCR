@@ -449,3 +449,23 @@ python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --totals \
   --fields-ndjson .assets/sibr-tiny/sdk-fields.ndjson \
   --verify-fields-ndjson .assets/sibr-small/sdk-fields.ndjson
 ```
+
+### 中文票据日期
+
+从主分支构建时，`@browser.extract_invoice_dates(page.regions)` 可直接处理单页 PDF 的结果。已有 OCR 行坐标时，也可调用 `@invoice.extract_dates`。返回值按 `@invoice.IssueDate` 和 `@invoice.ChargeDate` 区分开票与收费。完整日期返回 `YYYY-MM-DD`，票面只到月份时返回 `YYYY-MM`。接口校验闰年和日历范围，使用明确的字段标签，冲突时省略该字段。
+
+在 SIBR 官方测试集的 240 张医疗票据中，从作者的字段链接得到 12 个可评分日期，其中开票月份 4 个、完整收费日期 8 个。另有 5 个字段因日期不完整、答案冲突或缺少链接排除。两套模型使用相同的字段解析规则。 [SIBR 数据集与标注](https://www.modelscope.cn/datasets/damo/SIBR)
+
+| 识别模型 | 开票月份匹配 | 收费日期匹配 | 漏提 | 错误值 | 未纳入评分的额外输出 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PP-OCRv6 Tiny | 1 / 4 | 5 / 8 | 6 | 0 | 1 |
+| PP-OCRv6 Small | 1 / 4 | 5 / 8 | 6 | 0 | 1 |
+
+把同一 OCR 行中的有效票号与后面的日期标签分开后，22 个开发集日期从 14 个匹配增加到 15 个。上表的确认集结果保持一致。确认集规模适合检查明确的标签与日期格式，逐字段结果可用上节 SDK 应用生成的输出复跑。
+
+```sh
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --dates \
+  --fields-ndjson .assets/sibr-tiny/sdk-fields.ndjson
+python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-small --dates \
+  --fields-ndjson .assets/sibr-small/sdk-fields.ndjson
+```

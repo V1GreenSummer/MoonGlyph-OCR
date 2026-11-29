@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from datetime import date, time as clock_time
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -34,6 +35,12 @@ TOTAL_LABELS = (
     {"价税合计", "合计金额", "金额合计", "费用合计", "收费总金额", "收款总金额", "总金额", "总合计"},
     {"合计"},
 )
+
+DATE_LABELS = {
+    "开票日期": "开票日期", "开票时间": "开票日期", "开具日期": "开票日期",
+    "开具时间": "开票日期", "发票日期": "开票日期",
+    "收费日期": "收费日期", "收费时间": "收费日期",
+}
 
 
 def normalized(text):
@@ -91,6 +98,40 @@ def reference_total(document):
     return {}, 0
 
 
+def date_answer(answer):
+    month = re.fullmatch(r"([0-9]{4})(?:[-/.]([0-9]{1,2})|年([0-9]{1,2})月)", answer)
+    if month:
+        year, western, chinese = month.groups()
+        try:
+            return date(int(year), int(western or chinese), 1).isoformat()[:7]
+        except ValueError:
+            return None
+    stamp = r"(?:T?([0-9]{2}:[0-9]{2}(?::[0-9]{2})?))?"
+    for pattern in (r"([0-9]{4})([0-9]{2})([0-9]{2})",
+                    r"([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日",
+                    r"([0-9]{4})(?P<sep>[-/.])([0-9]{1,2})(?P=sep)([0-9]{1,2})"):
+        parts = re.fullmatch(pattern + stamp, answer)
+        if parts:
+            year, month, day, timestamp = (part for part in parts.groups() if part not in ("-", "/", "."))
+            try:
+                if timestamp:
+                    clock_time.fromisoformat(timestamp)
+                return date(int(year), int(month), int(day)).isoformat()
+            except ValueError:
+                return None
+    return None
+
+
+def reference_dates(document):
+    references = defaultdict(set)
+    for label, answers in linked_answers(document):
+        if label in DATE_LABELS:
+            references[DATE_LABELS[label]].update({date_answer(answer) for answer in answers} or {None})
+    eligible = {field: next(iter(values)) for field, values in references.items()
+                if len(values) == 1 and None not in values}
+    return eligible, len(references) - len(eligible)
+
+
 def cases(dataset, split, read_reference=reference_fields):
     names = (dataset / f"{split}.txt").read_text(encoding="utf-8").splitlines()
     references = {}
@@ -141,7 +182,7 @@ def numeric_tokens(line):
         yield Decimal(token.replace(",", "").replace("−", "-"))
 
 
-def score(references, records, predictions=None, totals=False):
+def score(references, records, predictions=None, totals=False, dates=False):
     result = defaultdict(Counter)
     for name, expected in references.items():
         lines = records[name].get("regions", [])
@@ -151,10 +192,11 @@ def score(references, records, predictions=None, totals=False):
         for field, value in expected.items():
             count = result[field]
             count["reference"] += 1
+            value_in_ocr = False
             if totals:
                 value_in_ocr = Decimal(value) in amounts
                 count["decimal_in_ocr"] += value_in_ocr
-            else:
+            elif not dates:
                 pattern = r"(?<![0-9])" + re.escape(value) + r"(?![0-9])"
                 value_in_ocr = any(re.search(pattern, normalized(line)) for line in text)
                 count["value_in_ocr"] += value_in_ocr
@@ -169,12 +211,13 @@ def score(references, records, predictions=None, totals=False):
     return result
 
 
-def read_predictions(path, references, totals):
+def read_predictions(path, references, totals, dates):
     with path.open(encoding="utf-8") as source:
         rows = list(map(json.loads, source))
     predictions = {
         Path(row["image"]).stem: {
-            field: value for field, value in row["fields"].items() if (field == TOTAL_FIELD) == totals
+            field: value for field, value in row["fields"].items()
+            if (field == TOTAL_FIELD) == totals and (field in DATE_LABELS.values()) == dates
         }
         for row in rows
     }
@@ -192,16 +235,18 @@ def main():
     parser.add_argument("--split", choices=("train", "test"), default="test")
     parser.add_argument("--fields-ndjson", type=Path,
                         help="score external {image, fields} records instead of the Python example")
-    parser.add_argument("--totals", action="store_true", help="score numeric invoice totals")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--totals", action="store_true", help="score numeric invoice totals")
+    mode.add_argument("--dates", action="store_true", help="score printed issue and charge dates")
     parser.add_argument("--verify-fields-ndjson", type=Path,
                         help="retain only values that agree with these independent predictions")
     args = parser.parse_args()
-    if args.totals and not args.fields_ndjson:
-        parser.error("--totals requires --fields-ndjson")
+    if (args.totals or args.dates) and not args.fields_ndjson:
+        parser.error("--totals and --dates require --fields-ndjson")
     if args.verify_fields_ndjson and not args.fields_ndjson:
         parser.error("--verify-fields-ndjson requires --fields-ndjson")
-    references, excluded = cases(args.dataset, args.split,
-                                 reference_total if args.totals else reference_fields)
+    reader = reference_dates if args.dates else reference_total if args.totals else reference_fields
+    references, excluded = cases(args.dataset, args.split, reader)
     elapsed = None
     if args.ocr:
         args.output.mkdir(parents=True, exist_ok=True)
@@ -214,14 +259,14 @@ def main():
         raise ValueError("OCR results do not match the requested SIBR split")
     predictions = None
     if args.fields_ndjson:
-        predictions = read_predictions(args.fields_ndjson, references, args.totals)
+        predictions = read_predictions(args.fields_ndjson, references, args.totals, args.dates)
     if args.verify_fields_ndjson:
-        verified = read_predictions(args.verify_fields_ndjson, references, args.totals)
+        verified = read_predictions(args.verify_fields_ndjson, references, args.totals, args.dates)
         predictions = {
             name: {field: value for field, value in fields.items() if verified[name].get(field) == value}
             for name, fields in predictions.items()
         }
-    fields = score(references, records, predictions, totals=args.totals)
+    fields = score(references, records, predictions, totals=args.totals, dates=args.dates)
     total = sum(fields.values(), Counter())
     print(json.dumps({
         "split": args.split, "images": len(references),
