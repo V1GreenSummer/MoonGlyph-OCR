@@ -378,6 +378,39 @@ python benchmarks/table_localization.py cases.json ./moonglyph-ocr \
   slanet-plus-portable.onnx pp-doclayout-s.onnx table-localization.json
 ```
 
+### 两种检测器的真实页面复测
+
+v0.13.0 可选用约 7.2 MiB 的专用 `picodet_layout_1x_table.onnx`。CLI 用同一个 `--table-detector` 参数传模型，JavaScript 用 `tableDetectorModel`，MoonBit 用 `table_detector_url`。也可用 `tools/fetch_models.mbtx` 的 `--with-picodet-table` 获取并校验。两种检测器配合同一个 SLANet Plus 和 Form 预设。 [上游模型](https://huggingface.co/PaddlePaddle/PicoDet_layout_1x_table/tree/a85fc8c201fff0db451cde0d6664976fcc05f8ac) · [导出权重](https://github.com/GreatV/oar-ocr/releases/tag/v0.3.0)
+
+从完整的 ADIP-DocLayNet-English 测试分区抽取 120 页。开发组和确认组各 60 页，各含 20 页无表、20 页单表、20 页多表。每个源文档最多抽取一页，排除了上一轮用过的来源。公开基线用 v0.12.0，两组分别含 72 和 66 个标注表格。计数使用同页一对一匹配。多表页完全正确要求所有标注都命中且没有额外检测框。`有结构结果` 只计成功解码的匹配框，单元格准确率使用本章其他标注专用实验。
+
+| 样本与模型 | IoU ≥ 0.50 找回 | IoU ≥ 0.75 找回 | 额外检测框 | 有结构结果 | 无表页误报 | 多表页完全正确 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 开发组，PP-DocLayout-S，Linux / Chromium | 26 / 72 | 25 / 72 | 11 | 26 | 2 / 20 | 4 / 20 |
+| 开发组，PicoDet 1x Table，Linux | 34 / 72 | 31 / 72 | 11 | 34 | 0 / 20 | 4 / 20 |
+| 确认组，PP-DocLayout-S，Linux / Chromium | 41 / 66 | 40 / 66 | 7 | 41 | 0 / 20 | 8 / 20 |
+| 确认组，PicoDet 1x Table，Linux / Chromium | 51 / 66 | 47 / 66 | 2 | 50 | 0 / 20 | 15 / 20 |
+| 补充组，PP-DocLayout-S，Linux | 29 / 46 | 25 / 46 | 8 | 29 | 1 / 12 | 7 / 12 |
+| 补充组，PicoDet 1x Table，Linux | 35 / 46 | 33 / 46 | 9 | 35 | 0 / 12 | 6 / 12 |
+
+补充组另取 36 页，各有 12 页无表、单表和多表，排除上述 120 页的来源文档。PicoDet 1x Table 使用开发组选择的 0.31 置信度阈值。与 0.30 相比，开发组命中数相同，额外检测框少 1 个，发行测试中的纯文字窄图也通过。
+
+在 Intel Core Ultra 9 285K 上，确认组 Linux CLI 的单页耗时中位数为 173 ms 和 380 ms，包含进程启动和模型加载。Chromium 中复用已初始化的会话，单页中位数为 144 ms 和 677 ms，包含读取本地托管图片与识别。两列时间分别按 PP-DocLayout-S、PicoDet 1x Table 的顺序报告。
+
+将固定版本目录中的三份 `test-*.parquet` 下载到 `PARQUET`，安装 `pyarrow==21.0.0` 后生成清单。脚本会核对分片哈希。 [固定版本数据集](https://huggingface.co/datasets/ADIP-QCRI/ADIP-DocLayNet-English/tree/874f08bfe8e173b2a7b6c167177176ad34f87858/data)
+
+```sh
+python benchmarks/table_localization_dataset.py "$PARQUET" .assets/table-pages
+python benchmarks/table_localization.py .assets/table-pages/confirmation/cases.json \
+  "$CLI" "$STRUCTURE_ONNX" "$DETECTOR_ONNX" .assets/table-localization-linux.json
+node benchmarks/web_table_localization.mjs "$NODE_MODULES" "$CHROMIUM" "$WEB_BUNDLE" \
+  .assets/table-pages/confirmation/cases.json "$STRUCTURE_ONNX" "$DETECTOR_ONNX" .assets/table-web-raw.json
+python benchmarks/table_localization.py .assets/table-pages/confirmation/cases.json \
+  .assets/table-localization-web.json --browser-results .assets/table-web-raw.json
+```
+
+复测补充组时，将清单输出到另一个目录，加入 `--per-kind 6`，并用两次 `--exclude` 分别传入开发组与确认组清单。用同一评分脚本合并计算两个新清单的页面计数。
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。
