@@ -130,6 +130,37 @@ python benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
   PP-OCRv6_rec_small.onnx .assets/iam-confirmation
 ```
 
+## 中文手写体
+
+从 CASIA-HWDB2-line 的固定版测试集取八段，每段 16 行。起点为第 512 条记录（从零计数），段间步长 1,280。共 128 张行图、3,253 个参考字符。字符错误率按 Unicode NFC 统一并去除空白，保留标点。MoonGlyph OCR v0.4.0 的两组使用相同的 Tiny 检测器和 `document` 预设，仅切换识别器。Tesseract 5.5.5 使用 `tessdata_fast` 4.1.0 的简体中文权重和单行模式 `--psm 7`。 [CASIA 原始数据说明](https://nlpr.ia.ac.cn/databases/handwriting/home.html) · [行图数据](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line) · [Tesseract 中文权重](https://github.com/tesseract-ocr/tessdata_fast/blob/4.1.0/chi_sim.traineddata)
+
+| 128 行中文手写 | Tiny | Small | Tesseract |
+| --- | ---: | ---: | ---: |
+| 字符编辑数 | 536 | 313 | 2,674 |
+| 字符错误率 | 16.48% | **9.62%** | 82.20% |
+| 整行完全正确 | 22 / 128 | **56 / 128** | 0 / 128 |
+| 空输出 | 0 / 128 | 0 / 128 | 25 / 128 |
+
+Linux 两个 MoonGlyph 配置固定在同一逻辑核交替跑两轮。整批用时中位数为 Tiny 5.42 秒、Small 12.25 秒，包含模型初始化、读图与识别。Tesseract 逐图启动进程，因此这里只比较识别质量。
+
+两种 MoonGlyph 配置各有 17 张行图返回多个检测框。对已裁成单行的样本，仅保留最宽的检测框复算后，Tiny 的字符错误率为 11.74%，Small 为 4.70%。这项诊断量化重复框对转录的影响，标准流水线结果见上表。
+
+将每段起点后移 640 条，再取 128 张不同的行图复核，共 3,089 个参考字符。标准流水线的字符错误率为 Tiny 18.97%、Small 10.52%、Tesseract 80.93%，整行完全正确分别为 11、33 和 0 张。仅取最宽框时，Tiny 和 Small 的字符错误率分别为 16.25% 和 7.90%，整行完全正确分别为 10 和 36 张。
+
+复跑使用 Python 的 Pillow、RapidFuzz 和 PyArrow。下载固定修订的 `test.parquet`，再传入公开 Linux 发行包中的二进制和模型。可用 `--tesseract` 与 `--tessdata` 复跑第三列。
+
+```sh
+mkdir -p .assets/casia
+curl -fL https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line/resolve/2974a15ceab0657047a28d2a71b76bd7544d4663/data/test.parquet \
+  -o .assets/casia/test.parquet
+python3 benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
+  ./PP-OCRv6_det_tiny.ort ./PP-OCRv6_rec_tiny.ort ./PP-OCRv6_rec_small.onnx \
+  .assets/casia/run --dataset casia --test-parquet .assets/casia/test.parquet \
+  --tesseract "$(command -v tesseract)" --tessdata /path/to/tessdata
+```
+
+将输出目录改为 `.assets/casia/confirmation` 并追加 `--casia-confirmation`，即可复跑第二组。
+
 ## 表格图片
 
 从 PubTabNet 派生评测集的固定归档顺序中各取前 6 张简单和复杂表格。样本共标注 717 个单元格，其中 6 张有合并单元格。按参考 HTML 中的单元格顺序拼接原文。除了字符错误率，也统计忽略顺序后匹配的词数占参考词数的比例。这个比例看的是文字保留程度，字符错误率还会受到行列读取顺序的影响。 [PubTabNet](https://github.com/ibm-aur-nlp/PubTabNet) · [表格样本固定修订](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)
