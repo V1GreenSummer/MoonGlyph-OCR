@@ -21,6 +21,8 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 - 发行包默认使用 `document` 预设，适合多栏文档。`--preset form` 将并排的表单字段按行读取，`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。
 - 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。 [多语种模型](benchmarks/RELEASE.md#真实中日韩文档)
 
+处理英文手写行时，可选用 PP-OCRv6 Small 识别器。 [权重获取和实测](benchmarks/DOCUMENTS.md#可选-small-识别器)
+
 ### 识别 PDF
 
 Linux 上安装 Poppler（Debian 或 Ubuntu 上的软件包为 `poppler-utils`），使 `pdfinfo` 和 `pdftoppm` 可用。

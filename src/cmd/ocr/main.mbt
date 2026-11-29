@@ -11,6 +11,7 @@ priv enum ModelRequest {
 priv struct ModelOptions {
   request : ModelRequest
   preset : Preset?
+  recognizer_path : String?
   alphabet_path : String?
   allowed_chars : String?
   beam_search : Bool
@@ -74,7 +75,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -82,6 +83,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut manifest = None
   let mut format = None
   let mut preset : Preset? = None
+  let mut recognizer_path = None
   let mut output = None
   let mut alphabet_path = None
   let mut allowed_chars = None
@@ -118,6 +120,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         | "-o"
         | "--batch"
         | "--alphabet-file"
+        | "--recognizer-model"
         | "--table-model"
         | "--orientation-model" => {
           guard options.get(index) is Some(value) && value != "" else {
@@ -129,6 +132,8 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
             "--batch" if manifest is None => manifest = Some(value)
             "--alphabet-file" if alphabet_path is None =>
               alphabet_path = Some(value)
+            "--recognizer-model" if recognizer_path is None =>
+              recognizer_path = Some(value)
             "--table-model" if table_path is None => table_path = Some(value)
             "--orientation-model" if orientation_path is None =>
               orientation_path = Some(value)
@@ -224,6 +229,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   {
     request,
     preset,
+    recognizer_path,
     alphabet_path,
     allowed_chars,
     beam_search,
@@ -298,7 +304,7 @@ async fn run_model(
     let engine = @neural.Engine::open(
       runtime_path=runtime,
       detector_path=detector,
-      recognizer_path=recognizer,
+      recognizer_path=options.recognizer_path.unwrap_or(recognizer),
       alphabet?,
       allowed_chars?=options.allowed_chars,
       beam_search=options.beam_search,

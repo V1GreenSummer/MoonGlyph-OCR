@@ -60,6 +60,33 @@ python benchmarks/pdf_scan_scores.py score .assets/pdf-real/pages.json native.js
 
 MoonGlyph OCR 在这组手写样本上读出了部分内容，所有行都需要核对。产品使用时，应把手写识别结果作为待确认文本。
 
+### 可选 Small 识别器
+
+在同一固定版本的 IAM-line `test` 中另取偏移 512 起的连续 48 行。两种配置共用 Tiny 检测器、CPU 版 ONNX Runtime 和 `document` 预设，只切换识别模型。Linux 单线程在同一逻辑核交替跑两轮，整批用时包含初始化、图片读取和识别。Small 在 Chromium 与 Linux 的转录逐行一致。 [Small 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
+
+| 48 行英文手写对照 | Tiny | Small |
+| --- | ---: | ---: |
+| 字符错误率，1,803 字符 | 20.97% | 11.54% |
+| 整行完全正确 | 0 / 48 | 3 / 48 |
+| 整批用时中位数 | 1.64 秒 | 2.71 秒 |
+| 识别器文件大小 | 4.35 MiB（ORT） | 20.25 MiB（ONNX） |
+
+用模型获取工具下载 Small。源码构建的 Linux CLI 可通过 `--recognizer-model` 传入识别权重，MoonBit 网页应用可在 `Engine::open` 中设置 `recognizer_url`。
+
+```sh
+moon run --target native tools/fetch_models.mbtx .assets/models --with-small-recognizer
+./moonglyph-ocr handwriting.png --preset document \
+  --recognizer-model .assets/models/PP-OCRv6_rec_small.onnx
+```
+
+v0.2.0 的 Linux 包可直接用 `./ocr-bin --model ./libonnxruntime.so ./PP-OCRv6_det_tiny.ort small.onnx handwriting.png --preset document` 启用 Small。调用前设置 `MOONBIT_OCR_DETECTOR_CENTERED=1`，并将 `small.onnx` 替换为下载的模型路径。复跑可将同一套文件传给评测脚本。
+
+```sh
+python benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
+  ./PP-OCRv6_det_tiny.ort ./PP-OCRv6_rec_tiny.ort \
+  .assets/models/PP-OCRv6_rec_small.onnx .assets/iam-confirmation
+```
+
 ## 表格图片
 
 从 PubTabNet 派生评测集的固定归档顺序中各取前 6 张简单和复杂表格。样本共标注 717 个单元格，其中 6 张有合并单元格。按参考 HTML 中的单元格顺序拼接原文。除了字符错误率，也统计忽略顺序后匹配的词数占参考词数的比例。这个比例看的是文字保留程度，字符错误率还会受到行列读取顺序的影响。 [PubTabNet](https://github.com/ibm-aur-nlp/PubTabNet) · [表格样本固定修订](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)

@@ -100,6 +100,8 @@ with (output / "oversize.bin").open("wb") as f:
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
+"$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/models/PP-OCRv6_rec_tiny.onnx" |
+  grep -F 'Open text 2026'
 table_model=$output/slanet-plus-portable.onnx
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \

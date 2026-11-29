@@ -59,8 +59,8 @@ def download(url):
         return response.read()
 
 
-def fetch_manifest(dataset, split, length, expected_revision):
-    query = urlencode(dict(dataset=dataset, config="default", split=split, offset=0, length=length))
+def fetch_manifest(dataset, split, length, expected_revision, *, offset=0):
+    query = urlencode(dict(dataset=dataset, config="default", split=split, offset=offset, length=length))
     manifest = json.loads(download(f"{DATA_SERVER}?{query}"))
     rows = manifest["rows"]
     if len(rows) != length:

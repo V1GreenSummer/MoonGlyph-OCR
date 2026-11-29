@@ -117,17 +117,19 @@ async fn main {
   let args = @env.args()
   guard args.get(1) is Some(directory) && directory != "" else {
     raise InvalidDestination(
-      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table]",
+      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table] [--with-small-recognizer]",
     )
   }
   let mut orientation = false
   let mut east_asian = false
   let mut table = false
+  let mut small_recognizer = false
   for option in args[2:] {
     match option {
       "--with-orientation" => orientation = true
       "--with-east-asian" => east_asian = true
       "--with-table" => table = true
+      "--with-small-recognizer" => small_recognizer = true
       _ => raise InvalidDestination("unknown model option: " + option)
     }
   }
@@ -176,6 +178,13 @@ async fn main {
       sha256: "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b",
       fallback: None,
     })
+  }
+  if small_recognizer {
+    assets.push(rapidocr_asset(
+      "PP-OCRv6_rec_small.onnx",
+      "onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
+      "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+    ))
   }
   for asset in assets {
     asset.install(directory)
