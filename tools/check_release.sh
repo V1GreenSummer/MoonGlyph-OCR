@@ -155,7 +155,7 @@ if "$native/moonglyph-ocr" < "$output/oversize.bin" 2>"$output/oversize-stdin.lo
   exit 1
 fi
 grep -E 'EncodedImageTooLarge|64 MiB' "$output/oversize-stdin.log"
-if "$native/moonglyph-ocr" --batch "$output/batch.json" >"$output/batch.ndjson"; then
+if "$native/moonglyph-ocr" --pdf-raster-long-edge 1600 --batch "$output/batch.json" >"$output/batch.ndjson"; then
   echo 'Native OCR returned success for a batch containing an invalid image' >&2
   exit 1
 fi
@@ -167,6 +167,7 @@ with open(sys.argv[1]) as output:
     first, second, third = map(json.loads, output)
 assert "4200" in first["error"]
 assert [page["page"] for page in second["pages"]] == [1, 2]
+assert all(1600 <= max(page["width"], page["height"]) <= 1601 for page in second["pages"])
 assert any("Open text 2026" in region["text"] for region in third["regions"])
 PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \

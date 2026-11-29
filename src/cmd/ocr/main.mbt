@@ -19,6 +19,7 @@ priv struct ModelOptions {
   words : Bool
   orientation_path : String?
   table_path : String?
+  pdf_raster_long_edge : Int32
 }
 
 ///|
@@ -75,7 +76,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -92,6 +93,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut rotation : @vision.PageRotation? = None
   let mut orientation_path = None
   let mut table_path = None
+  let mut pdf_raster_long_edge = None
   let mut literal = false
   let mut index = 0
   while index < options.length() {
@@ -151,6 +153,20 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         }
         "--beam" => {
           beam_search = true
+          continue
+        }
+        "--pdf-raster-long-edge" => {
+          guard pdf_raster_long_edge is None && options.get(index) is Some(value) else {
+            raise InvalidUsage("--pdf-raster-long-edge requires one size")
+          }
+          let size = @string.parse_int(value) catch {
+            _ => raise InvalidUsage("--pdf-raster-long-edge requires an integer from 320 to 2400")
+          }
+          guard size >= 320 && size <= 2400 else {
+            raise InvalidUsage("--pdf-raster-long-edge requires an integer from 320 to 2400")
+          }
+          pdf_raster_long_edge = Some(size)
+          index += 1
           continue
         }
         "--preset" => {
@@ -237,6 +253,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     words,
     orientation_path,
     table_path,
+    pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
   }
 }
 
@@ -352,7 +369,7 @@ async fn run_model(
               "PDF output supports text and JSON; --png expects an image",
             )
           }
-          let pages = recognize_pdf(input, page => {
+          let pages = recognize_pdf(input, options.pdf_raster_long_edge, page => {
             engine.recognize(page, detector_limit~, tile_size?, stage~)
           })
           let text = if format is StructuredJson {
@@ -402,7 +419,7 @@ async fn run_model(
         true
       }
       Batch(manifest) =>
-        run_batch(engine, manifest, detector_limit, tile_size, stage)
+        run_batch(engine, manifest, detector_limit, tile_size, options.pdf_raster_long_edge, stage)
     }
   } catch {
     InvalidBatch(message) => {
@@ -447,6 +464,7 @@ async fn run_batch(
   manifest : String,
   detector_limit : Int32,
   tile_size : Int32?,
+  pdf_raster_long_edge : Int32,
   stage : (String) -> Unit,
 ) -> Bool {
   guard @json.parse(@fs.read_file_to_string(manifest)) is Array(entries) &&
@@ -467,7 +485,7 @@ async fn run_batch(
       let bytes = read_encoded_file(path)
       stage("file read")
       if is_pdf(bytes) {
-        let pages = recognize_pdf(bytes, page => {
+        let pages = recognize_pdf(bytes, pdf_raster_long_edge, page => {
           engine.recognize(page, detector_limit~, tile_size?, stage~)
         })
         { "image": image, "pages": pages_json(pages) }

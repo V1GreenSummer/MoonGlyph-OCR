@@ -79,7 +79,7 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     }
   }
   const outputs = await page.evaluate(async (documents) => {
-    const { openOcr, readBytes, readUrl, readPdf, closeOcr } = await import("/client.mjs");
+    const { openOcr, readBytes, readUrl, readPdf, readPdfAtSize, closeOcr } = await import("/client.mjs");
     const engine = await openOcr("/ocr/browser.mjs");
     const bytes = new Uint8Array(await (await fetch("/sample.png")).arrayBuffer());
     try {
@@ -105,6 +105,10 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
         rejected = true;
       }
       if (!rejected) throw new Error("Invalid PDF unexpectedly produced an OCR result");
+      const pages = JSON.parse(await readPdfAtSize(engine, new Uint8Array(documents[0]), 1600));
+      if (pages.length !== 2 || pages.some(page => Math.max(page.width, page.height) !== 1600)) {
+        throw new Error("MoonBit PDF component did not use the requested raster size");
+      }
     }
     const pending = [readBytes(engine, bytes), readUrl(engine, "/sample.png")];
     const finalPdf = documents.length ? readPdf(engine, new Uint8Array(documents[0])) : undefined;

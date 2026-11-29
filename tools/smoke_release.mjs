@@ -96,13 +96,23 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         } finally {
           Worker.prototype.postMessage = originalPostMessage;
         }
-        const pageRange = await engine.recognizePdf("/sample.pdf", { ...setup, firstPage: 2, lastPage: 2 });
-        return { seen, aborted, activeAborted, range: pageRange.map(page => page.page) };
+        let invalidSize = false;
+        try {
+          await engine.recognizePdf("/sample.pdf", { ...setup, rasterLongEdge: 2401 });
+        } catch (error) {
+          invalidSize = error instanceof RangeError;
+        }
+        const pageRange = await engine.recognizePdf("/sample.pdf", {
+          ...setup, firstPage: 2, lastPage: 2, rasterLongEdge: 1600,
+        });
+        return { seen, aborted, activeAborted, invalidSize,
+          range: pageRange.map(page => [page.page, Math.max(page.width, page.height)]) };
       } finally {
         await engine.close();
       }
     });
-    assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true, range: [2] });
+    assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true,
+      invalidSize: true, range: [[2, 1600]] });
   }
   for (const [file, message] of [[oversize, "4200"], [oversizedBytes, "64 MiB"]]) {
     if (!file) continue;

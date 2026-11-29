@@ -74,6 +74,24 @@ pub fn read_pdf(
 }
 
 ///|
+#export_name("readPdfAtSize")
+pub fn read_pdf_at_size(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+  raster_long_edge : Int32,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let pages = engine.recognize_pdf(
+      file,
+      pdf_module_url="./ocr/pdfjs/pdf.mjs",
+      pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+      raster_long_edge~,
+    )
+    ToJson::to_json(pages).stringify()
+  })
+}
+
+///|
 #export_name("readPdfWithProgress")
 pub fn read_pdf_with_progress(
   engine : @browser.Engine,

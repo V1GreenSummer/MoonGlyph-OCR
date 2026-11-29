@@ -53,7 +53,11 @@ function sourceUrl(source) {
 
 async function recognizePdf(recognizePixels, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
+  rasterLongEdge = 2400,
 } = {}) {
+  if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
+    throw new RangeError("PDF raster long edge must be an integer from 320 to 2400");
+  }
   if (!pdfModuleUrl || !pdfWorkerUrl) {
     throw new TypeError("PDF recognition requires PDF.js module and worker URLs");
   }
@@ -91,9 +95,9 @@ async function recognizePdf(recognizePixels, source, {
             const input = await pdf.getPage(page);
             try {
               const size = input.getViewport({ scale: 1 });
-              const viewport = input.getViewport({ scale: 2400 / Math.max(size.width, size.height) });
-              canvas.width = Math.max(1, Math.ceil(viewport.width));
-              canvas.height = Math.max(1, Math.ceil(viewport.height));
+              const viewport = input.getViewport({ scale: rasterLongEdge / Math.max(size.width, size.height) });
+              canvas.width = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.width)));
+              canvas.height = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.height)));
               const context = canvas.getContext("2d", { willReadFrequently: true });
               renderTask = input.render({ canvas, canvasContext: context, viewport });
               await renderTask.promise;

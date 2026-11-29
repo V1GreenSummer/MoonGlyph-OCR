@@ -80,6 +80,7 @@ fn png_dimension(png : Bytes, offset : Int) -> Int {
 ///|
 async fn recognize_pdf(
   input : Bytes,
+  raster_long_edge : Int32,
   recognize : (Bytes) -> Array[@neural.TextRegion] raise,
 ) -> Array[RecognizedPage] {
   let file = @process.run(
@@ -93,10 +94,11 @@ async fn recognize_pdf(
   @fs.write_bytes_to_file(file, input)
   let total = read_page_count(run_pdf_tool("pdfinfo", [file]))
   let pages = []
+  let scale = raster_long_edge.to_string()
   for number in 1..=total {
     let page = number.to_string()
     let png = run_pdf_tool("pdftoppm", [
-      "-f", page, "-l", page, "-singlefile", "-scale-to", "2400", "-png", file,
+      "-f", page, "-l", page, "-singlefile", "-scale-to", scale, "-png", file,
     ])
     let regions = recognize(png)
     pages.push({

@@ -48,6 +48,27 @@ python benchmarks/pdf_scan_scores.py score .assets/pdf-real/pages.json native.js
 
 将 CLI 的预设改成 `form`，并在 Node 命令末尾附加 `form`，可复跑表单预设。
 
+### 长边分辨率与处理开销
+
+开发分支允许运行时指定 PDF 渲染长边。Linux CLI 使用 `--pdf-raster-long-edge 1600`，JavaScript 使用 `rasterLongEdge: 1600`，MoonBit 使用 `raster_long_edge=1600`。取值范围为 320 至 2,400 像素，默认 2,400。Poppler 缩放时可能向上取整一像素，高亮坐标以结果中的 `width` 和 `height` 为准。
+
+在同一份八页 PDF 上，用 `document` 预设在 Linux 桌面 Chromium 交替测试两轮。时间包含页渲染、识别和预览生成。内存为浏览器所有进程的峰值 PSS。
+
+| Chromium 指标 | 长边 2,400 | 长边 1,600 |
+| --- | ---: | ---: |
+| 整份用时中位数 | 31.43 秒 | 26.26 秒 |
+| 峰值 PSS 中位数 | 707 MiB | 666 MiB |
+| 英文，字符错误率 | 8.30% | 8.64% |
+| 中文表单，字符错误率 | 55.79% | 54.38% |
+
+两种设置均返回了八页结果。Linux CLI 也用同一文件复跑，英文错误率分别为 8.20% 和 8.36%，中文表单分别为 55.89% 和 53.38%。可用同一浏览器集成示例同时作为基线和候选目录来复测。手机上也可通过 [设备评测页](mobile_pdf.html) 选择不同渲染尺寸。
+
+```sh
+MOONBIT_OCR_WEB_MEASURE_PSS=1 node benchmarks/web_pdf_latency.mjs \
+  "$NODE_MODULES" "$CHROMIUM" "$BROWSER_SITE" "$BROWSER_SITE" \
+  .assets/pdf-real/scans.pdf 2 document 1600
+```
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)

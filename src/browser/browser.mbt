@@ -172,15 +172,16 @@ extern "js" fn recognize_pdf_json(
   first_page : Int32,
   last_page : Int32,
   has_last_page : Bool,
+  raster_long_edge : Int32,
   cancellation : PdfCancellation,
   notify : Bool,
   on_page : (String, Int32) -> Unit raise,
 ) -> @js_async.Promise[String] =
-  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, cancellation, notify, onPage) => {
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, cancellation, notify, onPage) => {
   #|   const normalize = page => ({
   #|     ...page, regions: page.regions.map(region => ({ ...region, words: region.words ?? [] }))
   #|   });
-  #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, signal: cancellation.signal };
+  #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, rasterLongEdge, signal: cancellation.signal };
   #|   if (hasLastPage) options.lastPage = lastPage;
   #|   if (notify) options.onPage = (page, _, total) => onPage(JSON.stringify(normalize(page)), total);
   #|   const pages = await engine.recognizePdf(source, options);
@@ -196,6 +197,7 @@ pub async fn Engine::recognize_pdf(
   pdf_worker_url~ : String,
   first_page~ : Int32 = 1,
   last_page? : Int32,
+  raster_long_edge~ : Int32 = 2400,
   cancellation? : PdfCancellation,
   on_page? : (PdfPage, Int32) -> Unit raise,
 ) -> Array[PdfPage] {
@@ -207,6 +209,7 @@ pub async fn Engine::recognize_pdf(
     first_page,
     last_page.unwrap_or(0),
     last_page is Some(_),
+    raster_long_edge,
     cancellation.unwrap_or(PdfCancellation::new()),
     on_page is Some(_),
     fn(json, total) raise {
