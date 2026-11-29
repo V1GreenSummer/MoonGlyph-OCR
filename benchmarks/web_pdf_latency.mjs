@@ -4,7 +4,7 @@ import { measureBrowserPss, withBrowser } from "./web_host.mjs";
 const [, , modules, browser, baseline, candidate, sample, repetitions = "3"] = process.argv;
 const count = Number(repetitions);
 if (!sample || !Number.isInteger(count) || count < 1) {
-  throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE CANDIDATE_SITE PDF [REPETITIONS]");
+  throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE|- CANDIDATE_SITE PDF [REPETITIONS]");
 }
 
 async function trial(site) {
@@ -55,8 +55,11 @@ async function trial(site) {
 
 const results = { baseline: [], candidate: [] };
 for (let repeat = 0; repeat < count; repeat++) {
-  const builds = repeat % 2 ? [["candidate", candidate], ["baseline", baseline]] :
-    [["baseline", baseline], ["candidate", candidate]];
+  const builds = [["candidate", candidate]];
+  if (baseline !== "-") {
+    if (repeat % 2) builds.push(["baseline", baseline]);
+    else builds.unshift(["baseline", baseline]);
+  }
   for (const [label, site] of builds) {
     results[label].push(await trial(site));
   }

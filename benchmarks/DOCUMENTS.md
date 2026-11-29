@@ -23,6 +23,25 @@ for image in pages/page-*.png; do
 done
 ```
 
+### 真实文档图像组成的 PDF
+
+取浏览器对照清单中各语种的前四页。英文来自 ADIP-DocLayNet-English 确认集，中文来自 XFUND 验证集。将八页原始图像组合为同一个 PDF，用 `pdftotext` 确认没有文本层。Linux CLI 和 Chromium 都使用 v0.1.1 发行包的 `document` 预设处理整份 PDF，渲染长边为 2,400 像素。评分对照原始图像标注，包含字符内容和阅读顺序。两端每页均输出文字。 [样本出处](BROWSER.md#与-paddleocrjs-的同机对照)
+
+| 整页字符错误率 | Linux CLI | Chromium |
+| --- | ---: | ---: |
+| 英文，4 页、15,888 字符 | 8.20% | 8.30% |
+| 中文，4 页、3,117 字符 | 55.89% | 55.79% |
+
+`cases.json` 使用浏览器对照清单。`BROWSER_SITE` 指向浏览器集成示例目录，静态资产位于其 `ocr/` 子目录。
+
+```sh
+python benchmarks/pdf_scan_scores.py prepare cases.json .assets/pdf-real
+"$NATIVE" --preset document --json .assets/pdf-real/scans.pdf > native.json
+node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" - "$BROWSER_SITE" \
+  .assets/pdf-real/scans.pdf 1 > browser.json
+python benchmarks/pdf_scan_scores.py score .assets/pdf-real/pages.json native.json browser.json
+```
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
