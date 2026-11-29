@@ -56,6 +56,12 @@ fn sample_bgr(
 }
 
 ///|
+let bgr_channels : FixedArray[Int] = [2, 1, 0]
+
+///|
+let rgb_channels : FixedArray[Int] = [0, 1, 2]
+
+///|
 fn sample_bgr_into(
   image : @image.ImageData,
   crop : TextCrop,
@@ -64,6 +70,7 @@ fn sample_bgr_into(
   padded_width : Int32,
   detection : Bool,
   data : MutArrayView[Float],
+  rgb~ : Bool = false,
 ) -> Unit {
   let { left, top, right, bottom, } = crop.bounds
   let plane = padded_width * height
@@ -79,6 +86,7 @@ fn sample_bgr_into(
   let max_y = if tilted { image.height - 1 } else { bottom - 1 }
   let std = [0.229F, 0.224F, 0.225F]
   let mean = [0.485F, 0.456F, 0.406F]
+  let channels = if rgb { rgb_channels } else { bgr_channels }
   let columns = FixedArray::makei(width, x => {
     let sx = ((@float.Float::from_int(x) + 0.5F) * scale_x - 0.5F)
       .max(0.0F)
@@ -119,7 +127,7 @@ fn sample_bgr_into(
       let a01 = byte_intensity(image.data[p01 + 3])
       let a11 = byte_intensity(image.data[p11 + 3])
       for c in 0..<3 {
-        let channel = 2 - c
+        let channel = channels[c]
         let a = composite_white(image.data[p00 + channel], a00) * (1.0F - dx) +
           composite_white(image.data[p10 + channel], a10) * dx
         let b = composite_white(image.data[p01 + channel], a01) * (1.0F - dx) +

@@ -26,6 +26,48 @@ pub fn open_table_ocr(
 }
 
 ///|
+#export_name("openAutomaticTableOcr")
+pub fn open_automatic_table_ocr(
+  bundle_url : String,
+  structure_url : String,
+  detector_url : String,
+) -> @js_async.Promise[@browser.Engine] {
+  @js_async.Promise::from_async(() => {
+    @browser.Engine::open(
+      bundle_url, preset=Form, table_model_url=structure_url, table_detector_url=detector_url,
+    )
+  })
+}
+
+///|
+#export_name("readTables")
+pub fn read_tables(
+  engine : @browser.Engine,
+  image : @browser.ImageSource,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    ToJson::to_json(engine.recognize_tables(image)).stringify()
+  })
+}
+
+///|
+#export_name("readPdfTables")
+pub fn read_pdf_tables(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+  page : Int32,
+  raster_long_edge : Int32,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let result = engine.recognize_pdf_tables(
+      file, pdf_module_url="./ocr/pdfjs/pdf.mjs", pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+      page~, raster_long_edge~,
+    )
+    ToJson::to_json(result).stringify()
+  })
+}
+
+///|
 #export_name("readTable")
 pub fn read_table(
   engine : @browser.Engine,

@@ -119,17 +119,38 @@ pub fn Engine::recognize_table(
   tile_size? : Int32,
   stage~ : (String) -> Unit = _ => (),
 ) -> @vision.TableLayout raise {
+  self.check_table_options()
+  let source = self.decode_input(encoded, detector_limit, tile_size, stage)
+  let image = match region {
+    Some(bounds) => @vision.crop_table_region(source, bounds)
+    None => source
+  }
+  let layout = self.recognize_table_crop(table, image, detector_limit, tile_size, stage)
+  match region {
+    Some(bounds) => layout.translate(bounds.left, bounds.top)
+    None => layout
+  }
+}
+
+///|
+fn Engine::check_table_options(self : Engine) -> Unit raise {
   if self.line_layout {
     raise InvalidModel("the line preset expects an image cropped to one text line")
   }
   if self.rotation.degrees() != 0 || self.orientation is Some(_) {
     raise InvalidModel("table recognition expects an upright table image")
   }
-  let source = self.decode_input(encoded, detector_limit, tile_size, stage)
-  let image = match region {
-    Some(bounds) => @vision.crop_table_region(source, bounds)
-    None => source
-  }
+}
+
+///|
+fn Engine::recognize_table_crop(
+  self : Engine,
+  table : TableEngine,
+  image : @image.ImageData,
+  detector_limit : Int,
+  tile_size : Int?,
+  stage : (String) -> Unit,
+) -> @vision.TableLayout raise {
   let layout = table.recognize_page(image)
   stage("table structure")
   let regions = self.recognize_source(image, detector_limit, tile_size, stage)
@@ -143,9 +164,5 @@ pub fn Engine::recognize_table(
       words.push((region.text, region.bounds))
     }
   }
-  let layout = layout.with_text(words)
-  match region {
-    Some(bounds) => layout.translate(bounds.left, bounds.top)
-    None => layout
-  }
+  layout.with_text(words)
 }

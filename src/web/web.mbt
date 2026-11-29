@@ -46,7 +46,35 @@ pub fn table_input(page : @image.ImageData) -> JsInput {
 
 ///|
 extern "js" fn invalid_table(message : String) -> String =
-  #| message => { throw new Error(message); }
+  #| message => { throw Object.assign(new Error(message), { name: "TableDecodeError" }); }
+
+///|
+#export_name("tableDetectorInput")
+pub fn table_detector_input(page : @image.ImageData) -> JsInput {
+  let size = @vision.table_detector_size
+  let (input, destination) = allocate_input(size, size)
+  @vision.table_detection_input(page, destination)
+  input
+}
+
+///|
+#export_name("tableDetectorScale")
+pub fn table_detector_scale(page : @image.ImageData) -> FixedArray[Float] {
+  FixedArray::from_array(@vision.table_detection_scale(page.width, page.height))
+}
+
+///|
+#export_name("decodeTableDetections")
+pub fn decode_table_detections(page : @image.ImageData, data : FloatBuffer) -> String {
+  let detections = @vision.decode_table_detections(
+    borrow_floats(data)[:], page.width, page.height,
+  )
+  Json::array(detections.map(detection => Json::object({
+    "bounds": detection.bounds.to_json(),
+    "confidence": ToJson::to_json(detection.confidence),
+    "crop": detection.recognition_bounds(page.width, page.height).to_json(),
+  }))).stringify()
+}
 
 ///|
 #export_name("isTableAlphabet")

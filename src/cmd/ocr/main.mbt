@@ -20,6 +20,7 @@ priv struct ModelOptions {
   invoice_fields : Bool
   orientation_path : String?
   table_path : String?
+  table_detector_path : String?
   table_region : @pipeline.Box?
   table_page : Int32?
   pdf_raster_long_edge : Int32
@@ -89,7 +90,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector PP_DOCLAYOUT_S.onnx to find tables on the page.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -107,6 +108,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut rotation : @vision.PageRotation? = None
   let mut orientation_path = None
   let mut table_path = None
+  let mut table_detector_path = None
   let mut table_region = None
   let mut table_page = None
   let mut pdf_raster_long_edge = None
@@ -163,6 +165,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         | "--alphabet-file"
         | "--recognizer-model"
         | "--table-model"
+        | "--table-detector"
         | "--orientation-model" => {
           guard options.get(index) is Some(value) && value != "" else {
             raise InvalidUsage("\{option} requires a path")
@@ -176,6 +179,8 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
             "--recognizer-model" if recognizer_path is None =>
               recognizer_path = Some(value)
             "--table-model" if table_path is None => table_path = Some(value)
+            "--table-detector" if table_detector_path is None =>
+              table_detector_path = Some(value)
             "--orientation-model" if orientation_path is None =>
               orientation_path = Some(value)
             _ => raise InvalidUsage("duplicate option: \{option}")
@@ -270,6 +275,9 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   if table_region is Some(_) && table_path is None {
     raise InvalidUsage("--table-region requires --table-model")
   }
+  if table_detector_path is Some(_) && (table_path is None || table_region is Some(_)) {
+    raise InvalidUsage("--table-detector requires --table-model and selects regions automatically")
+  }
   if table_page is Some(_) && table_path is None {
     raise InvalidUsage("--table-page requires --table-model")
   }
@@ -322,6 +330,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     invoice_fields,
     orientation_path,
     table_path,
+    table_detector_path,
     table_region,
     table_page,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
@@ -462,23 +471,36 @@ async fn run_model(
             model_path~,
           )
           defer (table.close() catch { _ => () })
-          let layout = engine.recognize_table(
-            table,
-            image,
-            region?=options.table_region,
-            detector_limit~,
-            tile_size?,
-            stage~,
-          )
-          let result = match options.table_page {
+          let fields = match options.table_page {
             Some(page) =>
-              Json::object({
+              {
                 "page": ToJson::to_json(page),
                 "width": ToJson::to_json(png_dimension(image, 16)),
                 "height": ToJson::to_json(png_dimension(image, 20)),
-                "table": layout.to_json(),
-              })
-            None => layout.to_json()
+              }
+            None => {}
+          }
+          let result = match options.table_detector_path {
+            Some(model_path) => {
+              let detector = @neural.TableDetector::open(runtime_path=runtime, model_path~)
+              defer (detector.close() catch { _ => () })
+              let detected = engine.recognize_tables(
+                detector, table, image, detector_limit~, tile_size?, stage~,
+              )
+              fields["tables"] = ToJson::to_json(detected)
+              Json::object(fields)
+            }
+            None => {
+              let layout = engine.recognize_table(
+                table, image, region?=options.table_region, detector_limit~, tile_size?, stage~,
+              ).to_json()
+              if options.table_page is Some(_) {
+                fields["table"] = layout
+                Json::object(fields)
+              } else {
+                layout
+              }
+            }
           }
           @utf8.encode((result.stringify() + "\n")[:])
         } else if is_pdf(input) {

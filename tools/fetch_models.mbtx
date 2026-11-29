@@ -117,18 +117,20 @@ async fn main {
   let args = @env.args()
   guard args.get(1) is Some(directory) && directory != "" else {
     raise InvalidDestination(
-      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table] [--with-small-recognizer]",
+      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table] [--with-table-detector] [--with-small-recognizer]",
     )
   }
   let mut orientation = false
   let mut east_asian = false
   let mut table = false
+  let mut table_detector = false
   let mut small_recognizer = false
   for option in args[2:] {
     match option {
       "--with-orientation" => orientation = true
       "--with-east-asian" => east_asian = true
       "--with-table" => table = true
+      "--with-table-detector" => table_detector = true
       "--with-small-recognizer" => small_recognizer = true
       _ => raise InvalidDestination("unknown model option: " + option)
     }
@@ -185,6 +187,14 @@ async fn main {
       "onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
       "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
     ))
+  }
+  if table_detector {
+    assets.push({
+      name: "pp-doclayout-s.onnx",
+      url: "https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX/resolve/7e851b9e5ad66613d7318a3213ab3336ebe0a514/pp_doclayout_s.onnx",
+      sha256: "33688dbee1c23e34b81777e97cb428eb40f24b242c02b5f623484959e830aec8",
+      fallback: None,
+    })
   }
   for asset in assets {
     asset.install(directory)

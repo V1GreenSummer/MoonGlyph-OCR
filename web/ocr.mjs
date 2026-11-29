@@ -90,7 +90,7 @@ export async function createOcr({
   detectorLimit = preset === "fast" ? 768 : 1792,
   tileSize = 0, anchorLayout = false, sessionOptions = {},
   allowedChars, beamSearch = false, sectionLayout = preset === "document",
-  rotation = 0, orientationModel, tableModel, words = false, recoverEmpty = false,
+  rotation = 0, orientationModel, tableModel, tableDetectorModel, words = false, recoverEmpty = false,
   recognizerLimit = preset === "fast" ? 768 : 1280,
   stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
@@ -125,9 +125,13 @@ export async function createOcr({
   if (orientationModel !== undefined && rotation !== 0) {
     throw new RangeError("Use either a manual rotation or an orientation model");
   }
-  const [detectorBytes, recognizerBytes, orientationBytes, tableBytes] = await Promise.all([
+  if (tableDetectorModel !== undefined && tableModel === undefined) {
+    throw new Error("Automatic table recognition requires a SLANet table model");
+  }
+  const [detectorBytes, recognizerBytes, orientationBytes, tableBytes, tableDetectorBytes] = await Promise.all([
     bytes(detector), bytes(recognizer), orientationModel === undefined ? undefined : bytes(orientationModel),
     tableModel === undefined ? undefined : bytes(tableModel),
+    tableDetectorModel === undefined ? undefined : bytes(tableDetectorModel),
   ]);
   const labels = core.parseAlphabet(alphabet ?? embeddedAlphabet(recognizerBytes));
   if (core.alphabetSize(labels) === 0) throw new Error("Empty recognition alphabet");
@@ -147,13 +151,56 @@ export async function createOcr({
   let rec;
   let orientation;
   let table;
+  let tableDetector;
   try {
     rec = await openModel(runtime, recognizerBytes, options);
     if (orientationBytes !== undefined) orientation = await openModel(runtime, orientationBytes, options);
     if (tableBytes !== undefined) table = await openModel(runtime, tableBytes, { logSeverityLevel: 3, ...options }, 2);
+    if (tableDetectorBytes !== undefined) {
+      tableDetector = await runtime.InferenceSession.create(tableDetectorBytes, { logSeverityLevel: 3, ...options });
+      if (tableDetector.inputNames.join(",") !== "image,scale_factor" ||
+          tableDetector.outputNames.join(",") !== "fetch_name_0,fetch_name_1") {
+        throw new Error("Expected the PP-DocLayout-S table detector");
+      }
+    }
   } catch (error) {
-    for (const model of [orientation, rec, det]) await model?.release().catch(() => {});
+    for (const model of [tableDetector, table, orientation, rec, det]) await model?.release().catch(() => {});
     throw error;
+  }
+
+  async function detectTables(page) {
+    const input = core.tableDetectorInput(page);
+    const image = new runtime.Tensor("float32", input.data, input.dims);
+    let scale;
+    let data;
+    try {
+      scale = new runtime.Tensor("float32", Float32Array.from(core.tableDetectorScale(page)), [1, 2]);
+      ({ fetch_name_0: data } = await tableDetector.run({ image, scale_factor: scale }, ["fetch_name_0"]));
+      if (data?.type !== "float32" || data.dims.length !== 2 || data.dims[1] !== 6 || data.dims[0] > 100) {
+        throw new Error("Invalid PP-DocLayout-S output shape");
+      }
+      return JSON.parse(core.decodeTableDetections(page, data.data));
+    } finally {
+      data?.dispose();
+      scale?.dispose();
+      image.dispose();
+    }
+  }
+
+  async function recognizeAutomaticTables(source) {
+    const results = [];
+    for (const { bounds, confidence, crop } of await detectTables(source)) {
+      const { left, top, right, bottom } = crop;
+      const page = core.cropTableRegion(source, left, top, right, bottom);
+      const words = await recognizePageWithRetry(page, true);
+      try {
+        results.push({ bounds, confidence, table: await tableLayout(page, words, [left, top]), error: null });
+      } catch (error) {
+        if (error.name !== "TableDecodeError") throw error;
+        results.push({ bounds, confidence, table: null, error: error.message });
+      }
+    }
+    return results;
   }
 
   async function tableLayout(page, regions, [left, top] = [0, 0]) {
@@ -289,7 +336,16 @@ export async function createOcr({
 
   let pending = Promise.resolve();
   let closing;
-  function enqueue(preparePage, tableRequest = false, tableRegion) {
+  async function recognizePageWithRetry(page, tableRequest) {
+    const regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
+    if (recoverEmpty && regions.length === 0) {
+      const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
+      if (limit !== undefined) return recognizePage(page, tableRequest, limit, strip, true);
+    }
+    return regions;
+  }
+
+  function enqueue(preparePage, { tableRequest = false, tableRegion, automatic = false } = {}) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
       if (tableRequest && preset === "line") {
@@ -298,7 +354,11 @@ export async function createOcr({
       if (tableRequest && (table === undefined || orientation !== undefined || rotation !== 0)) {
         throw new Error("Table recognition requires a SLANet model and an upright table image");
       }
+      if (automatic && tableDetector === undefined) {
+        throw new Error("Automatic table recognition requires a PP-DocLayout-S table detector");
+      }
       let source = await preparePage();
+      if (automatic) return recognizeAutomaticTables(source);
       let coordinates;
       if (tableRegion !== undefined) {
         coordinates = [tableRegion?.left, tableRegion?.top, tableRegion?.right, tableRegion?.bottom];
@@ -309,11 +369,7 @@ export async function createOcr({
       }
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const page = correction === 0 ? source : core.rotatePage(source, correction);
-      let ordered = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
-      if (recoverEmpty && ordered.length === 0) {
-        const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
-        if (limit !== undefined) ordered = await recognizePage(page, tableRequest, limit, strip, true);
-      }
+      const ordered = await recognizePageWithRetry(page, tableRequest);
       if (correction !== 0) {
         const restore = (region) => {
           const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
@@ -347,18 +403,24 @@ export async function createOcr({
       return enqueue(async () => core.decodePage(await readOcrInput(encoded)));
     },
     recognizeTable(encoded, { region } = {}) {
-      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), true, region);
+      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), { tableRequest: true, tableRegion: region });
+    },
+    recognizeTables(encoded) {
+      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), { tableRequest: true, automatic: true });
     },
     recognizeImageData(image) {
       return enqueue(() => prepareImageData(image));
     },
     recognizeTableImageData(image, { region } = {}) {
-      return enqueue(() => prepareImageData(image), true, region);
+      return enqueue(() => prepareImageData(image), { tableRequest: true, tableRegion: region });
+    },
+    recognizeTablesImageData(image) {
+      return enqueue(() => prepareImageData(image), { tableRequest: true, automatic: true });
     },
     close() {
       closing ??= pending.then(async () => {
         let failure;
-        for (const model of [table, orientation, rec, det]) {
+        for (const model of [tableDetector, table, orientation, rec, det]) {
           try {
             await model?.release();
           } catch (error) {

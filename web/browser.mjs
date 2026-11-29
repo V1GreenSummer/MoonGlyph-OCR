@@ -259,6 +259,7 @@ export async function createBrowserOcr({
     recognizer: sourceUrl(recognizer),
     orientationModel: sourceUrl(options.orientationModel),
     tableModel: sourceUrl(options.tableModel),
+    tableDetectorModel: sourceUrl(options.tableDetectorModel),
   };
   let worker;
   async function getWorker() {
@@ -285,9 +286,9 @@ export async function createBrowserOcr({
     signal?.addEventListener("abort", abort, { once: true });
     try {
       const buffers = [image.data.buffer];
-      return await (tableOptions === undefined
-        ? current.call("pixels", image, buffers)
-        : current.call("table-pixels", { image, region: tableOptions.region }, buffers));
+      if (tableOptions === undefined) return await current.call("pixels", image, buffers);
+      if (tableOptions.automatic) return await current.call("tables-pixels", image, buffers);
+      return await current.call("table-pixels", { image, region: tableOptions.region }, buffers);
     } finally {
       signal?.removeEventListener("abort", abort);
     }
@@ -301,10 +302,27 @@ export async function createBrowserOcr({
     pending = task.catch(() => {});
     return task;
   }
+  function recognizePdfTablePage(source, {
+    page, region, pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal,
+  } = {}, automatic = false) {
+    return enqueue(async () => {
+      if (!Number.isInteger(page) || page < 1 || page > 100) {
+        throw new RangeError("PDF table recognition requires an integer page number from 1 to 100");
+      }
+      const [result] = await recognizePdfPages(async (image, signal) => {
+        const tables = await recognizePixels(image, signal, { automatic, region });
+        return automatic ? { tables } : { table: tables };
+      }, source, {
+        pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal, firstPage: page, lastPage: page,
+      });
+      return result;
+    });
+  }
   return {
     recognize: source => enqueue(async () => (await getWorker()).call("image", sourceUrl(source))),
     recognizeTable: (source, { region } = {}) => enqueue(async () =>
       (await getWorker()).call("table", { source: sourceUrl(source), region })),
+    recognizeTables: source => enqueue(async () => (await getWorker()).call("tables", sourceUrl(source))),
     recognizeImageData: image => enqueue(async () => (await getWorker()).call("pixels", image)),
     recognizePdf: (source, pdfOptions) => enqueue(() => {
       if (options.preset === "line") {
@@ -318,19 +336,8 @@ export async function createBrowserOcr({
         regions: await recognizePixels(image, signal),
       }), source, pdfOptions);
     }),
-    recognizePdfTable: (source, {
-      page, region, pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal,
-    } = {}) => enqueue(async () => {
-      if (!Number.isInteger(page) || page < 1 || page > 100) {
-        throw new RangeError("PDF table recognition requires an integer page number from 1 to 100");
-      }
-      const [result] = await recognizePdfPages(async (image, signal) => ({
-        table: await recognizePixels(image, signal, { region }),
-      }), source, {
-        pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal, firstPage: page, lastPage: page,
-      });
-      return result;
-    }),
+    recognizePdfTable: (source, settings) => recognizePdfTablePage(source, settings),
+    recognizePdfTables: (source, settings) => recognizePdfTablePage(source, settings, true),
     close() {
       closing ??= pending.then(async () => {
         try {

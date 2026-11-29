@@ -71,6 +71,24 @@ pub(all) struct PdfTablePage {
 }
 
 ///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct DetectedTable {
+  bounds : Bounds
+  confidence : Double
+  table : Table?
+  error : String?
+}
+
+///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PdfTablesPage {
+  page : Int32
+  width : Int32
+  height : Int32
+  tables : Array[DetectedTable]
+}
+
+///|
 #external
 pub type PdfCancellation
 
@@ -106,14 +124,16 @@ extern "js" fn open_browser(
   detector_url : String,
   recognizer_url : String,
   table_url : String,
+  table_detector_url : String,
   recover_empty : Bool,
 ) -> @js_async.Promise[Engine] =
-  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl, tableUrl, recoverEmpty) => {
+  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl, tableUrl, tableDetectorUrl, recoverEmpty) => {
   #|   const { createBrowserOcr } = await import(new URL(moduleUrl, document.baseURI).href);
   #|   const options = { preset, words, recoverEmpty };
   #|   if (detectorUrl) options.detector = detectorUrl;
   #|   if (recognizerUrl) options.recognizer = recognizerUrl;
   #|   if (tableUrl) options.tableModel = tableUrl;
+  #|   if (tableDetectorUrl) options.tableDetectorModel = tableDetectorUrl;
   #|   return createBrowserOcr(options);
   #| }
 
@@ -126,6 +146,7 @@ pub async fn Engine::open(
   detector_url? : String,
   recognizer_url? : String,
   table_model_url? : String,
+  table_detector_url? : String,
   recover_empty~ : Bool = false,
 ) -> Engine {
   let name = match preset {
@@ -141,6 +162,7 @@ pub async fn Engine::open(
     detector_url.unwrap_or(""),
     recognizer_url.unwrap_or(""),
     table_model_url.unwrap_or(""),
+    table_detector_url.unwrap_or(""),
     recover_empty,
   ).wait()
 }
@@ -186,6 +208,22 @@ pub async fn Engine::recognize_table(
 }
 
 ///|
+extern "js" fn recognize_tables_json(
+  engine : Engine,
+  image : ImageSource,
+) -> @js_async.Promise[String] =
+  #| async (engine, image) => JSON.stringify(await engine.recognizeTables(image), (_, value) => value ?? undefined)
+
+///|
+/// Locate and recognize tables in an upright image using PP-DocLayout-S and SLANet.
+pub async fn Engine::recognize_tables(
+  self : Engine,
+  image : ImageSource,
+) -> Array[DetectedTable] {
+  @json.from_json(@json.parse(recognize_tables_json(self, image).wait()))
+}
+
+///|
 extern "js" fn recognize_pdf_table_json(
   engine : Engine,
   source : ImageSource,
@@ -218,6 +256,39 @@ pub async fn Engine::recognize_pdf_table(
   let bounds = region.map(box => ToJson::to_json(box).stringify()).unwrap_or("")
   let result = recognize_pdf_table_json(
     self, source, pdf_module_url, pdf_worker_url, page, bounds, raster_long_edge,
+    cancellation.unwrap_or(PdfCancellation::new()),
+  )
+  @json.from_json(@json.parse(result.wait()))
+}
+
+///|
+extern "js" fn recognize_pdf_tables_json(
+  engine : Engine,
+  source : ImageSource,
+  module_url : String,
+  worker_url : String,
+  page : Int32,
+  raster_long_edge : Int32,
+  cancellation : PdfCancellation,
+) -> @js_async.Promise[String] =
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, page, rasterLongEdge, cancellation) =>
+  #|   JSON.stringify(await engine.recognizePdfTables(source, {
+  #|     pdfModuleUrl, pdfWorkerUrl, page, rasterLongEdge, signal: cancellation.signal,
+  #|   }), (_, value) => value ?? undefined)
+
+///|
+/// Locate and recognize all detected tables on the selected 1-based PDF page.
+pub async fn Engine::recognize_pdf_tables(
+  self : Engine,
+  source : ImageSource,
+  pdf_module_url~ : String,
+  pdf_worker_url~ : String,
+  page~ : Int32,
+  raster_long_edge~ : Int32 = 2400,
+  cancellation? : PdfCancellation,
+) -> PdfTablesPage {
+  let result = recognize_pdf_tables_json(
+    self, source, pdf_module_url, pdf_worker_url, page, raster_long_edge,
     cancellation.unwrap_or(PdfCancellation::new()),
   )
   @json.from_json(@json.parse(result.wait()))
