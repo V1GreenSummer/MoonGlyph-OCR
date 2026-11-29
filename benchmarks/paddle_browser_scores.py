@@ -45,11 +45,45 @@ def summarize(result):
     return reports
 
 
+def score_answer_fields(result, manifest):
+    if [case["image"] for case in manifest] != [case["image"] for case in result["cases"]]:
+        raise ValueError("Field annotation manifest does not match the OCR log")
+    report = {}
+    for engine in ("moonglyph", "paddle"):
+        counts = Counter()
+        for case, record in zip(manifest, result[engine][0]["rows"], strict=True):
+            if case["language"] != "zh":
+                continue
+            for label in case["labels"]:
+                if label["label"] != "answer":
+                    continue
+                expected = normalize(label["text"])
+                if not expected:
+                    continue
+                left, top, right, bottom = label["box"]
+                matches = []
+                for region in record["regions"]:
+                    bounds = region["bounds"]
+                    x = (bounds["left"] + bounds["right"]) / 2
+                    y = (bounds["top"] + bounds["bottom"]) / 2
+                    if left <= x <= right and top <= y <= bottom:
+                        matches.append((y, x, region["text"]))
+                actual = normalize(" ".join(text for _, _, text in sorted(matches)))
+                counts.update(fields=1, located=bool(actual), exact=expected == actual,
+                              characters=len(expected), edits=Levenshtein.distance(expected, actual))
+        report[engine] = counts
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
+    parser.add_argument("--fields", type=Path, help="original manifest with XFUND field annotations")
     args = parser.parse_args()
-    report = summarize(json.loads(args.results.read_text(encoding="utf-8")))
+    result = json.loads(args.results.read_text(encoding="utf-8"))
+    report = summarize(result)
+    if args.fields:
+        report["fields"] = score_answer_fields(result, json.loads(args.fields.read_text(encoding="utf-8")))
     print(json.dumps(report, indent=2))
 
 

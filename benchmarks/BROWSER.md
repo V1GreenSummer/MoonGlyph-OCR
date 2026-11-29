@@ -16,6 +16,8 @@
 
 另将真实英文文档和中文表单各四页封装为八页扫描 PDF，交替各测两次，逐页文字仍一致。首次页结果从 5.20 秒变为 4.40 秒，整份从 29.50 秒变为 24.25 秒。最长主线程任务从 5.65 秒降至未观察到 ≥50 ms 的任务；Chromium 峰值 PSS 从 640 MiB 增至 710 MiB。该统计包含浏览器基础进程、PDF.js 和 OCR Worker。
 
+发行包的两页 PDF 工作流还通过了 Chromium 的 Pixel 7 视口和 WebKit 的 iPhone 13 视口测试。测试检查页面无横向溢出、词框可见、识别中取消以及取消后重新提交。这里的设备配置由 Playwright 在 Linux 桌面上模拟。
+
 ```sh
 node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
   /path/to/previous-browser-example /path/to/current-browser-example sample.pdf 3
@@ -35,15 +37,19 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 
 字符错误率沿用发行评测的 Unicode 和空白归一化，中文表单同时受转录质量和字段输出顺序影响。首次识别包含第一张图片在本地的加载，热请求统计排除了每轮的第一张图片。完整浏览器归档约 11.82 MiB，包含 PDF.js、字体与解码资源。 [PaddleOCR.js Worker 文档](https://www.paddleocr.ai/latest/en/version3.x/inference_deployment/cross_platform/browser.html#worker-mode) · [样本与计分口径](RELEASE.md)
 
+用标注框单独比较其中 834 个中文答案字段。按识别行中心归入标注框后，MoonGlyph OCR 和 PaddleOCR.js 的字段字符错误率分别为 11.86% 和 10.76%，完全正确的字段数分别为 610 和 627。此项计分使用已知字段位置。
+
+MoonGlyph OCR 的 `form` 预设将对齐字段按行输出。固化行序后，在 XFUND 中文验证集其余 25 页上对比原有 `document` 预设。两边识别同一批文件，整页字符错误率从 **47.47%** 降到 **39.37%**。两种预设各有一张渐进 JPEG 解码报错，已计为全页错误。可以用 `independent_pages.py zh ... --xfund-phase 0` 生成该确认集。
+
 ```sh
 sh benchmarks/stage_paddle_browser.sh .assets/paddle-browser
 node benchmarks/paddle_browser.mjs /path/to/node_modules /path/to/chromium \
   /path/to/extracted-moonglyph-web .assets/paddle-browser/site cases.json \
   .assets/paddle-browser/results.json 2
-python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json
+python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json --fields cases.json
 ```
 
-`cases.json` 由发行评测的英文确认集和 XFUND 中文清单合并。每条记录需有 `image`、`reference` 和 `language`，按英文 12 页、中文 25 页排列。固定权重见 [MoonGlyph OCR 权重清单](../licenses/models.txt) 和 [Paddle 官方归档地址](stage_paddle_browser.sh)。
+`cases.json` 由发行评测的英文确认集和 XFUND 中文清单合并。每条记录需有 `image`、`reference` 和 `language`，按英文 12 页、中文 25 页排列。`--fields` 还使用 XFUND 清单中的 `labels`。固定权重见 [MoonGlyph OCR 权重清单](../licenses/models.txt) 和 [Paddle 官方归档地址](stage_paddle_browser.sh)。
 
 ## 票据金额
 

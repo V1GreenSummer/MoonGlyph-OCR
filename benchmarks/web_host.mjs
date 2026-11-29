@@ -31,6 +31,9 @@ export async function withBrowser(modules, chromium, routes, run, onAsset) {
     throw new Error("Unknown test browser: " + name);
   }
   const browserType = playwright[name];
+  const device = process.env.MOONBIT_OCR_TEST_DEVICE;
+  const contextOptions = device ? playwright.devices[device] : undefined;
+  if (device && !contextOptions) throw new Error("Unknown Playwright device: " + device);
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
     if (path === "/" && !routes.has(path)) {
@@ -65,7 +68,7 @@ export async function withBrowser(modules, chromium, routes, run, onAsset) {
       executablePath: chromium === "-" ? undefined : chromium,
       headless: true,
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage(contextOptions);
     await page.goto("http://127.0.0.1:" + server.address().port);
     return await run(page);
   } finally {

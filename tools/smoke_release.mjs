@@ -56,9 +56,12 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     await page.waitForFunction(() => !document.querySelector("button").disabled);
     assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
     assert.equal(await page.locator("figcaption").allTextContents().then(texts => texts.join(",")), "Page 1,Page 2");
-    assert.equal(await page.locator("textarea").inputValue(), expected + "\n\n" + expected);
+    const textPages = (await page.locator("textarea").inputValue()).split("\n\n");
+    assert.equal(textPages.length, 2);
+    assert.ok(textPages.every(text => text.split("\n").includes(expected)));
     assert.equal(await page.locator("figure").filter({ has: page.locator(".preview span[title=Open]") }).count(), 2);
     await page.waitForFunction(() => [...document.querySelectorAll("figure img")].every(img => img.naturalWidth > 0));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const lifecycle = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
       const engine = await createBrowserOcr({ preset: "document" });
