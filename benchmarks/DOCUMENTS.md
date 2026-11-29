@@ -71,20 +71,19 @@ MoonGlyph OCR 在这组手写样本上读出了部分内容，所有行都需要
 | 整批用时中位数 | 1.64 秒 | 2.71 秒 |
 | 识别器文件大小 | 4.35 MiB（ORT） | 20.25 MiB（ONNX） |
 
-用模型获取工具下载 Small。源码构建的 Linux CLI 可通过 `--recognizer-model` 传入识别权重，MoonBit 网页应用可在 `Engine::open` 中设置 `recognizer_url`。
+从发行页下载 `PP-OCRv6_rec_small.onnx`，或用源码中的模型获取工具下载。Linux CLI 可通过 `--recognizer-model` 传入识别权重，MoonBit 网页应用可在 `Engine::open` 中设置 `recognizer_url`。 [获取发行包与模型](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases)
 
 ```sh
-moon run --target native tools/fetch_models.mbtx .assets/models --with-small-recognizer
 ./moonglyph-ocr handwriting.png --preset document \
-  --recognizer-model .assets/models/PP-OCRv6_rec_small.onnx
+  --recognizer-model PP-OCRv6_rec_small.onnx
 ```
 
-v0.2.0 的 Linux 包可直接用 `./ocr-bin --model ./libonnxruntime.so ./PP-OCRv6_det_tiny.ort small.onnx handwriting.png --preset document` 启用 Small。调用前设置 `MOONBIT_OCR_DETECTOR_CENTERED=1`，并将 `small.onnx` 替换为下载的模型路径。复跑可将同一套文件传给评测脚本。
+复跑可将同一套文件传给评测脚本。
 
 ```sh
 python benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
   ./PP-OCRv6_det_tiny.ort ./PP-OCRv6_rec_tiny.ort \
-  .assets/models/PP-OCRv6_rec_small.onnx .assets/iam-confirmation
+  PP-OCRv6_rec_small.onnx .assets/iam-confirmation
 ```
 
 ## 表格图片

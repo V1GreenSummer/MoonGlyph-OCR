@@ -37,7 +37,7 @@ jobs:
           sh tools/check_release.sh .assets/ci
       - name: Prepare archive checksums
         working-directory: .assets/ci
-        run: sha256sum moonglyph-ocr-linux-x86_64.tar.gz moonglyph-ocr-web.tar.gz slanet-plus-portable.onnx > SHA256SUMS
+        run: sha256sum moonglyph-ocr-linux-x86_64.tar.gz moonglyph-ocr-web.tar.gz slanet-plus-portable.onnx PP-OCRv6_rec_small.onnx > SHA256SUMS
       - name: Publish checked build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -46,6 +46,7 @@ jobs:
             .assets/ci/moonglyph-ocr-linux-x86_64.tar.gz
             .assets/ci/moonglyph-ocr-web.tar.gz
             .assets/ci/slanet-plus-portable.onnx
+            .assets/ci/PP-OCRv6_rec_small.onnx
             .assets/ci/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
