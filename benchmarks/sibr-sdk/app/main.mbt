@@ -17,8 +17,7 @@ fn main raise {
     guard doc is { "image": String(image), .. } else {
       abort("expected image path")
     }
-    let values : Map[String, String] = Map([])
-    if doc is { "regions": Array(records), .. } {
+    let values = if doc is { "regions": Array(records), .. } {
       let lines : Array[OcrLine] = @json.from_json(Json::array(records))
       let regions : Array[@browser.Region] = lines.map(line => {
         text: line.text,
@@ -26,15 +25,9 @@ fn main raise {
         confidence: line.confidence,
         words: [],
       })
-      for field, value in @browser.extract_invoice_identifiers(regions) {
-        values[field.label()] = value
-      }
-      if @browser.extract_invoice_total(regions) is Some(amount) {
-        values["合计金额"] = amount
-      }
-      for field, value in @browser.extract_invoice_dates(regions) {
-        values[field.label()] = value
-      }
+      @browser.extract_invoice_fields(regions)
+    } else {
+      Map([])
     }
     let result : Json = {
       "image": ToJson::to_json(image),

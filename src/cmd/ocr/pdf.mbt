@@ -129,15 +129,19 @@ async fn recognize_pdf(
 }
 
 ///|
-fn pages_json(pages : Array[RecognizedPage]) -> Json {
+fn pages_json(pages : Array[RecognizedPage], include_invoice_fields : Bool) -> Json {
   Json::array(
     pages.map(page => {
-      {
+      let record = {
         "page": ToJson::to_json(page.number),
         "width": ToJson::to_json(page.width),
         "height": ToJson::to_json(page.height),
         "regions": regions_json(page.regions),
       }
+      if include_invoice_fields {
+        record["fields"] = invoice_fields_json(page.regions)
+      }
+      Json::object(record)
     }),
   )
 }

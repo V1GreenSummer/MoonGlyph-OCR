@@ -29,3 +29,9 @@ fn invoice_lines(regions : Array[Region]) -> Array[@invoice.Line] {
     }
   })
 }
+
+///|
+/// Collect all supported Chinese invoice fields from one page's OCR regions.
+pub fn extract_invoice_fields(regions : Array[Region]) -> Map[String, String] {
+  @invoice.extract_fields(invoice_lines(regions))
+}

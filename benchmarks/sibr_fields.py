@@ -216,7 +216,7 @@ def read_predictions(path, references, totals, dates):
         rows = list(map(json.loads, source))
     predictions = {
         Path(row["image"]).stem: {
-            field: value for field, value in row["fields"].items()
+            field: value for field, value in ({} if "error" in row else row["fields"]).items()
             if (field == TOTAL_FIELD) == totals and (field in DATE_LABELS.values()) == dates
         }
         for row in rows

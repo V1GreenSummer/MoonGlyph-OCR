@@ -24,7 +24,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 
 处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。手写行还可选用 PP-OCRv6 Small 识别器。 [权重获取](benchmarks/DOCUMENTS.md#可选-small-识别器) · [单行实测](benchmarks/DOCUMENTS.md#单行预设)
 
-做票据录入时，可将 OCR 的 JSON 输出传给字段提取示例。 [中文票号和发票代码](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
+做中文票据录入时，可用 `./moonglyph-ocr --preset form --invoice-fields receipt.jpg` 一次获得 OCR 行和票据字段。图片结果的 `fields` 位于顶层，PDF 的每页各有自己的 `fields`。 [字段格式与实测](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
 
 ### 识别 PDF
 
@@ -75,7 +75,7 @@ fn invoice_number(regions : Array[@browser.Region]) -> String? {
 
 调用 `@browser.extract_invoice_total(regions)` 可读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
 
-从主分支构建时，可调用 `@browser.extract_invoice_dates(regions)` 读取开票日期和收费日期。结果保留票面日期精度，例如 `2025-07` 或 `2025-07-22`。 [日期接口与实测](benchmarks/DOCUMENTS.md#中文票据日期)
+调用 `@browser.extract_invoice_fields(regions)` 可一次取得已识别的票号、金额和日期。单独读取开票或收费日期时，可用 `@browser.extract_invoice_dates(regions)`。 [日期接口与实测](benchmarks/DOCUMENTS.md#中文票据日期)
 
 ### JavaScript
 

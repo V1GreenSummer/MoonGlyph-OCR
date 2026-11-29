@@ -357,6 +357,16 @@ python benchmarks/document_inputs.py "$output" \
 逐样本输出和汇总见评测目录中的 `results.json`。独立发行回归使用生成的多页纯图像 PDF 验证端到端识别。
 ## 中文票据字段
 
+CLI 的 `--invoice-fields` 在一次识别中输出编号、金额和日期。图片返回 `{ "regions": [...], "fields": {...} }`，批处理中还有 `image` 标识输入。PDF 的字段放在各自的 `pages[].fields`，适用于扫描 PDF 和 `--prefer-pdf-text-layer`。所有字段值为字符串，例如 `"00123456"` 和 `"123.45"`，无可提取字段时返回空对象。
+
+```sh
+./moonglyph-ocr --preset form --invoice-fields receipt.jpg
+./moonglyph-ocr --invoice-fields --prefer-pdf-text-layer invoices.pdf
+./moonglyph-ocr --preset form --invoice-fields --batch paths.json
+```
+
+MoonBit SDK 可使用 `@browser.extract_invoice_fields` 或 `@invoice.extract_fields` 得到同样的字段名和字符串值。需要类型化键时可分别调用以下各接口。
+
 MoonBit 应用可以将 `Engine::recognize` 的结果或单页 PDF 的 `page.regions` 交给 `@browser.extract_invoice_identifiers`。返回 `Map[@invoice.Field, String]`，例如用 `fields.get(@invoice.InvoiceNumber)` 读取发票号码。已有行文本和坐标时，也可在 Native、JS 或 Wasm GC 中直接调用 `@invoice.extract`。 [应用接入](../README.md#moonbit)
 
 提取示例使用 Python 3 标准库。它接收 MoonGlyph OCR 的行 JSON，可通过管道处理单张图片或扫描 PDF，也可以在已有程序中导入 `examples/chinese_invoice_fields.py`，调用 `extract(regions)`。
@@ -452,7 +462,7 @@ python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --totals \
 
 ### 中文票据日期
 
-从主分支构建时，`@browser.extract_invoice_dates(page.regions)` 可直接处理单页 PDF 的结果。已有 OCR 行坐标时，也可调用 `@invoice.extract_dates`。返回值按 `@invoice.IssueDate` 和 `@invoice.ChargeDate` 区分开票与收费。完整日期返回 `YYYY-MM-DD`，票面只到月份时返回 `YYYY-MM`。接口校验闰年和日历范围，使用明确的字段标签，冲突时省略该字段。
+`@browser.extract_invoice_dates(page.regions)` 可直接处理单页 PDF 的结果。已有 OCR 行坐标时，也可调用 `@invoice.extract_dates`。返回值按 `@invoice.IssueDate` 和 `@invoice.ChargeDate` 区分开票与收费。完整日期返回 `YYYY-MM-DD`，票面只到月份时返回 `YYYY-MM`。接口校验闰年和日历范围，使用明确的字段标签，冲突时省略该字段。
 
 在 SIBR 官方测试集的 240 张医疗票据中，从作者的字段链接得到 12 个可评分日期，其中开票月份 4 个、完整收费日期 8 个。另有 5 个字段因日期不完整、答案冲突或缺少链接排除。两套模型使用相同的字段解析规则。 [SIBR 数据集与标注](https://www.modelscope.cn/datasets/damo/SIBR)
 

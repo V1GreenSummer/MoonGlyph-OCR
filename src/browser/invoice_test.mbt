@@ -36,4 +36,9 @@ test "invoice extraction accepts browser regions from one PDF page" {
   assert_eq(fields.get(@invoice.InvoiceCode), None)
   assert_eq(@browser.extract_invoice_total(page.regions), Some("123.45"))
   assert_eq(@browser.extract_invoice_dates(page.regions).get(@invoice.IssueDate), Some("2025-07-22"))
+  let combined = @browser.extract_invoice_fields(page.regions)
+  assert_eq(combined.length(), 3)
+  assert_eq(combined.get("发票号码"), Some("00123456"))
+  assert_eq(combined.get("合计金额"), Some("123.45"))
+  assert_eq(combined.get("开票日期"), Some("2025-07-22"))
 }

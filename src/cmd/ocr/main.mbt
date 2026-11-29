@@ -17,6 +17,7 @@ priv struct ModelOptions {
   beam_search : Bool
   rotation : @vision.PageRotation
   words : Bool
+  invoice_fields : Bool
   orientation_path : String?
   table_path : String?
   pdf_raster_long_edge : Int32
@@ -86,7 +87,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -100,6 +101,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut allowed_chars = None
   let mut beam_search = false
   let mut words = false
+  let mut invoice_fields = false
   let mut rotation : @vision.PageRotation? = None
   let mut orientation_path = None
   let mut table_path = None
@@ -208,6 +210,10 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
           words = true
           continue
         }
+        "--invoice-fields" => {
+          invoice_fields = true
+          continue
+        }
         "--rotate" => {
           guard rotation is None else {
             raise InvalidUsage("duplicate option: --rotate")
@@ -233,6 +239,9 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     }
     input = Some(option)
   }
+  if invoice_fields && (format is Some(AnnotatedPng) || table_path is Some(_)) {
+    raise InvalidUsage("--invoice-fields expects image or PDF text recognition with JSON output")
+  }
   if table_path is Some(_) &&
     (
       manifest is Some(_) ||
@@ -252,7 +261,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     }
     Batch(path)
   } else {
-    let default_format = if words || table_path is Some(_) {
+    let default_format = if words || invoice_fields || table_path is Some(_) {
       StructuredJson
     } else {
       PlainText
@@ -276,6 +285,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     beam_search,
     rotation,
     words,
+    invoice_fields,
     orientation_path,
     table_path,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
@@ -412,7 +422,7 @@ async fn run_model(
             prefer_text_layer=options.prefer_pdf_text_layer, words=options.words,
           )
           let text = if format is StructuredJson {
-            ({ "pages": pages_json(pages) } : Json).stringify() + "\n"
+            ({ "pages": pages_json(pages, options.invoice_fields) } : Json).stringify() + "\n"
           } else {
             document_text(pages)
           }
@@ -433,7 +443,12 @@ async fn run_model(
                 tile_size?,
                 stage~,
               )
-              @utf8.encode((regions_json(regions).stringify() + "\n")[:])
+              let result : Json = if options.invoice_fields {
+                { "regions": regions_json(regions), "fields": invoice_fields_json(regions) }
+              } else {
+                regions_json(regions)
+              }
+              @utf8.encode((result.stringify() + "\n")[:])
             }
             PlainText => {
               let regions = engine.recognize(
@@ -498,6 +513,14 @@ fn regions_json(regions : Array[@neural.TextRegion]) -> Json {
 }
 
 ///|
+fn invoice_fields_json(regions : Array[@neural.TextRegion]) -> Json {
+  let lines : Array[@invoice.Line] = regions.map(region => {
+    text: region.text, bounds: Some(region.bounds),
+  })
+  ToJson::to_json(@invoice.extract_fields(lines))
+}
+
+///|
 async fn run_batch(
   engine : @neural.Engine,
   manifest : String,
@@ -533,10 +556,14 @@ async fn run_batch(
           page => engine.recognize(page, detector_limit~, tile_size?, stage~),
           prefer_text_layer=options.prefer_pdf_text_layer, words=options.words,
         )
-        { "image": image, "pages": pages_json(pages) }
+        { "image": image, "pages": pages_json(pages, options.invoice_fields) }
       } else {
         let regions = engine.recognize(bytes, detector_limit~, tile_size?, stage~)
-        { "image": image, "regions": regions_json(regions) }
+        let record = { "image": image, "regions": regions_json(regions) }
+        if options.invoice_fields {
+          record["fields"] = invoice_fields_json(regions)
+        }
+        Json::object(record)
       }
     } catch {
       error => {

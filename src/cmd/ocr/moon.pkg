@@ -1,5 +1,6 @@
 import {
   "V1GreenSummer/moonglyph-ocr" @pipeline,
+  "V1GreenSummer/moonglyph-ocr/invoice",
   "V1GreenSummer/moonglyph-ocr/neural",
   "V1GreenSummer/moonglyph-ocr/vision",
   "moonbitlang/core/async",

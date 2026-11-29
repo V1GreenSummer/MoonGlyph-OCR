@@ -10,6 +10,8 @@ pub fn extract(Array[Line]) -> Map[Field, String]
 
 pub fn extract_dates(Array[Line]) -> Map[DateField, String]
 
+pub fn extract_fields(Array[Line]) -> Map[String, String]
+
 pub fn extract_total(Array[Line]) -> String?
 
 // Errors

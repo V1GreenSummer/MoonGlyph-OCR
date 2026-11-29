@@ -130,6 +130,26 @@ def write_pdf(name, objects):
 write_pdf("mixed.pdf", objects)
 objects[2] = objects[2].replace(b"/Contents", b"/Rotate 90 /Contents")
 write_pdf("mixed-rotated.pdf", objects)
+
+# ActualText supplies deterministic Chinese transcripts without a system CJK font.
+def invoice_text(lines):
+    content = []
+    for index, line in enumerate(lines):
+        actual = (b"\xfe\xff" + line.encode("utf-16-be")).hex().encode()
+        content.append(b"/Span << /ActualText <%s> >> BDC BT /F 24 Tf 30 %d Td (%s) Tj ET EMC" % (
+            actual, 190 - 45 * index, b"x" * len(line),
+        ))
+    return stream(b"\n".join(content))
+
+invoice_page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 700 240] /Resources << /Font << /F 5 0 R >> >> /Contents %d 0 R >>"
+write_pdf("invoice-fields.pdf", [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    invoice_page % 6, invoice_page % 7,
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    invoice_text(["发票号码：00123456", "开票日期：2025年7月22日", "合计金额：123.45元"]),
+    invoice_text(["票据号码：00987654", "收费日期：2024-02-29", "合计金额：8.00元"]),
+])
 (output / "broken.pdf").write_bytes(b"%PDF-1.7\ninvalid")
 Image.new("P", (4200, 4000)).save(output / "oversize.gif")
 with (output / "oversize.bin").open("wb") as f:
@@ -139,6 +159,9 @@ with (output / "oversize.bin").open("wb") as f:
 ]))
 (output / "mixed-batch.json").write_text(json.dumps([
     str(output / "mixed.pdf"), str(output / "smoke.png"),
+]))
+(output / "invoice-batch.json").write_text(json.dumps([
+    str(output / "broken.pdf"), str(output / "smoke.png"), str(output / "invoice-fields.pdf"),
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
@@ -228,6 +251,34 @@ chmod +x "$output/no-pdf-text/pdftotext"
 PATH="$output/no-pdf-text:$PATH" "$native/moonglyph-ocr" --words \
   --pdf-raster-long-edge 1600 --prefer-pdf-text-layer "$output/mixed.pdf" >"$output/mixed-fallback.json"
 cmp "$output/mixed-ocr.json" "$output/mixed-fallback.json"
+"$native/moonglyph-ocr" --invoice-fields "$output/smoke.png" >"$output/invoice-image.json"
+"$native/moonglyph-ocr" --invoice-fields --prefer-pdf-text-layer \
+  "$output/invoice-fields.pdf" >"$output/invoice-fields.json"
+if "$native/moonglyph-ocr" --invoice-fields --prefer-pdf-text-layer \
+  --batch "$output/invoice-batch.json" >"$output/invoice-batch.ndjson"; then
+  echo 'Invoice batch returned success despite a broken PDF' >&2
+  exit 1
+fi
+python - "$output" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+image = json.loads((path / "invoice-image.json").read_text())
+pdf = json.loads((path / "invoice-fields.json").read_text())
+with (path / "invoice-batch.ndjson").open() as batch:
+    error, batch_image, batch_pdf = map(json.loads, batch)
+assert image["fields"] == {}
+assert any("Open text 2026" in row["text"] for row in image["regions"])
+assert [p["fields"] for p in pdf["pages"]] == [
+    {"发票号码": "00123456", "开票日期": "2025-07-22", "合计金额": "123.45"},
+    {"票据号码": "00987654", "收费日期": "2024-02-29", "合计金额": "8.00"},
+]
+assert "error" in error and "fields" not in error
+assert all(batch_image[key] == image[key] for key in image)
+assert batch_pdf["pages"] == pdf["pages"]
+PY
 for preset in fast document form line; do
   "$native/moonglyph-ocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
 done
