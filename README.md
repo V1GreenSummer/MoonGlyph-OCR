@@ -51,6 +51,8 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 从 v0.12.0 起，加上 PP-DocLayout-S 检测器即可自动定位并识别图片或所选 PDF 页中的多张表格。应用可以直接获取每张表格的位置、行列和单元格文字。 [自动定位接入和实测](benchmarks/DOCUMENTS.md#自动定位同页多张表格)
 
+从 v0.13.0 起也可选用专门训练的 PicoDet_layout_1x_table。在 60 页确认样本中，完整找回所有表格且无误报的多表页从 8/20 增到 15/20。 [模型选择与评测](benchmarks/DOCUMENTS.md#两种检测器的真实页面复测)
+
 ## 接入网页应用
 
 将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。 [静态资源压缩配置与实测](benchmarks/BROWSER.md#首次加载与-http-压缩)
@@ -59,7 +61,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.12.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.12.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.13.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.13.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {

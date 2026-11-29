@@ -15,7 +15,7 @@ cp -- "$libdir/ThirdPartyNotices.txt" "$output/ort-notices/onnxruntime-third-par
 node -e 'if (require(process.argv[1]).version !== "1.30.0") process.exit(1)' \
   "$output/node_modules/onnxruntime-web/package.json"
 
-moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-table-detector --with-small-recognizer
+moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-table-detector --with-picodet-table --with-small-recognizer
 cp -- "$output/models/PP-OCRv6_det_tiny.onnx" "$output/models/PP-OCRv6_rec_tiny.onnx" "$output/ort-input/"
 python -m onnxruntime.tools.convert_onnx_models_to_ort --optimization_style Fixed \
   --output_dir "$output/ort-weights" "$output/ort-input"
@@ -204,6 +204,8 @@ cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 table_model=$output/slanet-plus-portable.onnx
 table_detector=$output/models/pp-doclayout-s.onnx
 cp -- "$table_detector" "$output/pp-doclayout-s.onnx"
+picodet_table=$output/picodet_layout_1x_table.onnx
+cp -- "$output/models/picodet_layout_1x_table.onnx" "$picodet_table"
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
   >"$output/table.json" 2>"$output/table.log"
@@ -259,17 +261,24 @@ grep -F "table page 3 is outside the PDF's 2 pages" "$output/pdf-table-invalid.l
   > "$output/auto-tables-pdf.json" 2>"$output/auto-tables-pdf.log"
 "$native/moonglyph-ocr" "$output/smoke.png" --table-model "$table_model" \
   --table-detector "$table_detector" >"$output/auto-tables-empty.json" 2>"$output/auto-tables-empty.log"
+"$native/moonglyph-ocr" "$output/two-tables.pdf" --preset form --table-model "$table_model" \
+  --table-detector "$picodet_table" --table-page 2 --pdf-raster-long-edge 1220 \
+  > "$output/picodet-tables-pdf.json" 2>"$output/picodet-tables-pdf.log"
+"$native/moonglyph-ocr" "$output/smoke.png" --table-model "$table_model" \
+  --table-detector "$picodet_table" >"$output/picodet-tables-empty.json" 2>"$output/picodet-tables-empty.log"
+cmp "$output/auto-tables-empty.json" "$output/picodet-tables-empty.json"
 python - "$output" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 root = Path(sys.argv[1])
-image, pdf, empty = (json.loads((root / name).read_text()) for name in
-    ("auto-tables.json", "auto-tables-pdf.json", "auto-tables-empty.json"))
+image, pdf, empty, picodet_pdf = (json.loads((root / name).read_text()) for name in
+    ("auto-tables.json", "auto-tables-pdf.json", "auto-tables-empty.json", "picodet-tables-pdf.json"))
 assert empty == {"tables": []}
-assert [pdf[k] for k in ("page", "width", "height")] == [2, 930, 1220]
-for result in (image, pdf):
+for result in (pdf, picodet_pdf):
+    assert [result[k] for k in ("page", "width", "height")] == [2, 930, 1220]
+for result in (image, pdf, picodet_pdf):
     assert len(result["tables"]) == 2
     for table in result["tables"]:
         assert table["error"] is None
@@ -422,6 +431,11 @@ MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$outpu
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"
+MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_TABLE_DETECTOR="$picodet_table" MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE="$output/two-tables.png" \
+  MOONBIT_OCR_TEST_AUTO_TABLE_PDF="$output/two-tables.pdf" \
+  node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
+  "$output/browser-client" "$output/smoke.png" 'Open text 2026'
 
 official_slanet="$output/models/SLANet-official.onnx"
 curl -fsSL --retry 2 --max-time 60 \
