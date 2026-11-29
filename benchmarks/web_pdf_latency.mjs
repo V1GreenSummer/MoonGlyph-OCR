@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
 import { measureBrowserPss, withBrowser } from "./web_host.mjs";
 
-const [, , modules, browser, baseline, candidate, sample, repetitions = "3"] = process.argv;
+const [, , modules, browser, baseline, candidate, sample, repetitions = "3", preset = "document"] = process.argv;
 const count = Number(repetitions);
-if (!sample || !Number.isInteger(count) || count < 1) {
-  throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE|- CANDIDATE_SITE PDF [REPETITIONS]");
+if (!sample || !Number.isInteger(count) || count < 1 || !["fast", "document", "form"].includes(preset)) {
+  throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE|- CANDIDATE_SITE PDF [REPETITIONS] [PRESET]");
 }
 
 async function trial(site) {
@@ -18,9 +18,9 @@ async function trial(site) {
     ].map(asset => ["/ocr/" + asset, resolve(site, "ocr", asset)]),
   ]);
   return withBrowser(resolve(modules), browser, routes, async page => {
-    const measure = () => page.evaluate(async () => {
+    const measure = () => page.evaluate(async preset => {
       const { createBrowserOcr } = await import("/ocr/browser.mjs");
-      const engine = await createBrowserOcr({ preset: "document", words: true });
+      const engine = await createBrowserOcr({ preset, words: true });
       const longTasks = [];
       const supportsLongTasks = PerformanceObserver.supportedEntryTypes.includes("longtask");
       const observer = new PerformanceObserver(list => longTasks.push(...list.getEntries().map(task => task.duration)));
@@ -46,7 +46,7 @@ async function trial(site) {
         observer.disconnect();
         await engine.close();
       }
-    });
+    }, preset);
     if (process.env.MOONBIT_OCR_WEB_MEASURE_PSS !== "1") return measure();
     const { records, memory } = await measureBrowserPss(page, measure);
     return { ...records, memory };

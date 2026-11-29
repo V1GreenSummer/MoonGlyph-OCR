@@ -112,6 +112,8 @@ moon run --target native tools/fetch_models.mbtx .assets/web/models
 
 冷请求包括模型加载和首次识别，合计值为逐页中位数之和。 [发行评测与复现命令](benchmarks/RELEASE.md) · [浏览器与票据实测](benchmarks/BROWSER.md) · [文档场景评测](benchmarks/DOCUMENTS.md)
 
+在同机 Chromium 的 37 页中英文对照中，MoonGlyph OCR 与 PaddleOCR.js 的热请求 P95 分别为 **4.12 秒和 5.01 秒**。两套浏览器构建实际加载的 OCR 资产分别为 **20.78 MiB 和 55.44 MiB**。 [浏览器对照口径与完整结果](benchmarks/BROWSER.md#与-paddleocrjs-的同机对照)
+
 ## 许可证
 
 项目源码采用 Apache-2.0。 [许可证](LICENSE) · [第三方运行时与模型许可](licenses/THIRD_PARTY.md)

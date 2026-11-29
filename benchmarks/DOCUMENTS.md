@@ -29,8 +29,12 @@ done
 
 | 整页字符错误率 | Linux CLI | Chromium |
 | --- | ---: | ---: |
-| 英文，4 页、15,888 字符 | 8.20% | 8.30% |
-| 中文，4 页、3,117 字符 | 55.89% | 55.79% |
+| 英文，4 页、15,888 字符，`document` | 8.20% | 8.30% |
+| 英文，4 页、15,888 字符，`form` | 40.80% | 40.79% |
+| 中文，4 页、3,117 字符，`document` | 55.89% | 55.79% |
+| 中文，4 页、3,117 字符，`form` | 31.57% | 31.50% |
+
+同一份 PDF 还用 `form` 预设复跑，两端均读出八页。这组具有横向字段对齐的中文表单适合 `form`，英文文档适合 `document`。整页字符错误率同时反映转录和阅读顺序。
 
 `cases.json` 使用浏览器对照清单。`BROWSER_SITE` 指向浏览器集成示例目录，静态资产位于其 `ocr/` 子目录。
 
@@ -41,6 +45,8 @@ node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" - "$BROWSER_SITE
   .assets/pdf-real/scans.pdf 1 > browser.json
 python benchmarks/pdf_scan_scores.py score .assets/pdf-real/pages.json native.json browser.json
 ```
+
+将 CLI 的预设改成 `form`，并在 Node 命令末尾附加 `form`，可复跑表单预设。
 
 ## 英文手写体
 
