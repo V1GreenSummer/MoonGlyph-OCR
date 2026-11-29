@@ -22,7 +22,7 @@ const types = new Map([
   [".png", "image/png"], [".jpg", "image/jpeg"], [".html", "text/html"],
 ]);
 
-export async function withBrowser(modules, chromium, routes, run, onAsset) {
+export async function withBrowser(modules, chromium, routes, run, onAsset, { pace } = {}) {
   const playwright = await import(
     pathToFileURL(join(modules, "playwright-core", "index.mjs"))
   );
@@ -47,11 +47,17 @@ export async function withBrowser(modules, chromium, routes, run, onAsset) {
       return;
     }
     try {
-      const body = await readFile(asset);
-      response.writeHead(200, {
-        "Content-Type": types.get(extname(asset)) ?? "application/octet-stream",
+      const file = typeof asset === "string";
+      const body = file ? await readFile(asset) : asset.body;
+      const headers = {
+        "Content-Type": types.get(extname(file ? asset : path)) ?? "application/octet-stream",
         "Content-Length": body.length,
-      });
+      };
+      if (!file && asset.encoding) {
+        headers["Content-Encoding"] = asset.encoding;
+      }
+      if (pace) await pace(body.length);
+      response.writeHead(200, headers);
       response.end(body);
       onAsset?.(path, body.length);
     } catch {

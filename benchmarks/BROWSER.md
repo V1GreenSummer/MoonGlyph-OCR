@@ -31,6 +31,39 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 
 评测页可分别设置 OCR 页图和预览图的长边。固定 OCR 长边并调整预览长边，即可只比较预览尺寸带来的开销。复测 v0.4.0 时，预览使用 OCR 页图的尺寸。
 
+### 首次加载与 HTTP 压缩
+
+浏览器部署可对静态 OCR 资产开启 HTTP 压缩，包括 `.mjs`、`.wasm` 和 `.ort` 文件。保留 `.wasm` 的 `application/wasm` 类型，模型可用 `application/octet-stream`。
+
+下面的 NGINX 设置可放入现有 OCR 静态资源的 `location`。 [NGINX gzip 文档](https://nginx.org/en/docs/http/ngx_http_gzip_module.html)
+
+```nginx
+gzip on;
+gzip_comp_level 6;
+gzip_min_length 1024;
+gzip_vary on;
+gzip_types application/javascript text/javascript application/wasm application/octet-stream;
+```
+
+使用 v0.6.0 发布包和同一张图片，在 Linux 桌面 Chromium 的 Pixel 7 视口、WebKit 的 iPhone 13 视口各交替运行三轮。每轮创建新浏览器实例。服务器提前压缩文件，并在所有静态响应之间共享 20 Mbps 带宽预算。计时前读入输入图，首次识别包括加载、初始化和图像处理。统计传输的响应正文，排除 HTTP 头和输入图。
+
+| 指标 | 无压缩 | HTTP gzip |
+| --- | ---: | ---: |
+| 传输的 OCR 静态资源 | 20.88 MiB | 9.21 MiB |
+| Chromium 引擎初始化中位数 | 9.01 秒 | 4.14 秒 |
+| Chromium 首次识别中位数 | 9.15 秒 | 4.31 秒 |
+| WebKit 引擎初始化中位数 | 8.95 秒 | 4.07 秒 |
+| WebKit 首次识别中位数 | 9.05 秒 | 4.17 秒 |
+
+静态资源传输量减少 55.9%。两种配置在各自浏览器上的识别文字、置信度和坐标逐次一致。
+
+```sh
+MOONBIT_OCR_TEST_DEVICE='Pixel 7' node benchmarks/web_transfer.mjs \
+  /path/to/node_modules /path/to/chromium /path/to/extracted-moonglyph-web sample.png 20 3
+```
+
+复跑 WebKit 时，设置 `MOONBIT_OCR_TEST_BROWSER=webkit` 和 `MOONBIT_OCR_TEST_DEVICE='iPhone 13'`，并传入匹配的 WebKit 可执行文件。
+
 ## 与 PaddleOCR.js 的同机对照
 
 使用同一版桌面 Chromium 和同一台 Intel Core Ultra 9 285K。两边都用单线程 WASM，在专用 Worker 中推理，经本地 HTTP 加载模型，不访问公网。样本为 ADIP-DocLayNet-English 的 12 页确认集和 XFUND 的 25 页中文表单。每个引擎跑两个新浏览器实例，轮换执行顺序。两边都使用 PP-OCRv6 Tiny 系列。MoonGlyph OCR 使用随包的 ORT 转换权重、ONNX Runtime Web 1.30.0 和文档预设。PaddleOCR.js 0.4.2 使用其官方 ONNX 归档和 ONNX Runtime Web 1.31.1，保留 SDK 默认检测参数。结果比较的是两套可部署配置。

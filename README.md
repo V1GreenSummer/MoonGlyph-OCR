@@ -45,7 +45,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ## 接入网页应用
 
-将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。
+将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。 [静态资源压缩配置与实测](benchmarks/BROWSER.md#首次加载与-http-压缩)
 
 要在本地试用，解压 `moonglyph-ocr-web.tar.gz`，在包目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:8000/`。选择图片或 PDF 后，页面会显示识别文字和原图词框。处理 PDF 时可以查看逐页进度并取消。 [下载浏览器发行包](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases)
 
