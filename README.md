@@ -51,7 +51,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.6.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.6.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.7.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.7.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
@@ -71,7 +71,7 @@ fn invoice_number(regions : Array[@browser.Region]) -> String? {
 }
 ```
 
-使用当前源码时，还可调用 `@browser.extract_invoice_total(regions)`，读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
+调用 `@browser.extract_invoice_total(regions)` 可读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
 
 ### JavaScript
 
