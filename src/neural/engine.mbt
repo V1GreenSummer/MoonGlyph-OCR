@@ -379,7 +379,7 @@ fn Engine::recognize_detection(
     if text != "" && confidence >= 0.45F &&
       (!recovering || @vision.keep_recovered_region(text, confidence)) {
       regions.push({ text, bounds: crop.text_bounds(), confidence, words, })
-      if self.section_layout && !self.row_layout && !self.line_layout {
+      if (self.section_layout || self.row_layout) && !self.line_layout {
         slopes.push(crop.baseline_slope())
       }
     }
@@ -388,7 +388,11 @@ fn Engine::recognize_detection(
   if self.line_layout {
     @vision.line_order_by(regions, region => region.bounds)
   } else if self.row_layout {
-    @vision.row_order_by(regions, region => region.bounds)
+    @vision.row_order_with_slope_by(
+      Array::makei(regions.length(), index => index),
+      index => regions[index].bounds,
+      index => slopes[index],
+    ).map(index => regions[index])
   } else if self.section_layout {
     let ordered = @vision.sectioned_order_by(
       Array::makei(regions.length(), index => index),

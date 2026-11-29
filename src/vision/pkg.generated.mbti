@@ -70,6 +70,8 @@ pub fn recognizer_input(@image.ImageData, TextCrop, width_limit? : Int32) -> Mod
 
 pub fn[T] row_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
 
+pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Float) -> Array[T]
+
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
 
 pub fn table_input(@image.ImageData) -> Array[Float]

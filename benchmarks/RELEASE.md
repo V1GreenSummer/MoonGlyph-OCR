@@ -110,6 +110,26 @@ NATIVE=./moonglyph-ocr-linux-x86_64/moonglyph-ocr
 
 复测 Small 时，为上面的 MoonGlyph 批处理添加 `--recognizer-model ./PP-OCRv6_rec_small.onnx`，将日志作为第三种配置传给评分器。
 
+### 中文表单阅读顺序
+
+对版式明确为表单的图片或扫描 PDF，可以在 CLI 使用 `--preset form`，在 MoonBit SDK 使用 `preset=Form`，在 JavaScript SDK 使用 `preset: "form"`。预设按视觉行输出并排字段。用 v0.6.0 的 Tiny 配置在 XFUND 奇数索引的 25 页作开发对照，再用独立的 25 张偶数页确认。
+
+| 中文整页字符错误率 | MoonGlyph 文档预设 | MoonGlyph 表单预设 | PaddleOCR Python |
+| --- | ---: | ---: | ---: |
+| 奇数索引开发集 | 62.26% | 44.68% | — |
+| 偶数索引确认集 | 47.47% | 39.37% | 39.48% |
+
+在两个分片中，MoonGlyph 的两种预设都有相同的字符覆盖率。确认集的页错误率中位数从 40.78% 降至 35.85%，PaddleOCR 为 36.93%。上节的单页 JPEG 解码错误也计入表单成绩。复跑时对相同路径清单分别传入 `--preset document` 和 `--preset form`。
+
+表单预设可利用文字框的共同倾斜角，先把文字行对齐再按行排序。返回的文字框仍以原图像素为坐标。把奇数页旋转 +3°、偶数页旋转 −3° 后，用相同的模型比较调整前后的排序。50 张旋转图上的识别文字、文字框和置信度逐页一致。两组未旋转原图的评测得分也保持一致。
+
+| 中文整页字符错误率 | v0.6.0 表单预设 | 加入倾斜校正后 |
+| --- | ---: | ---: |
+| +3°，25 张奇数页 | 57.84% | 47.49% |
+| −3°，25 张偶数页 | 55.51% | 47.59% |
+
+复跑时给 `benchmarks/independent_pages.py` 传入 `--xfund-phase 1 --xfund-tilt 3` 或 `--xfund-phase 0 --xfund-tilt -3`，需要安装 Pillow。分别用旧版与新版发行包执行 `--preset form --batch paths.json`，再用 `benchmarks/release_scores.py` 计算字符错误率。斜拍实验使用人工旋转图像，场景和角度明确。
+
 ## HierText 全量回归
 
 在发行归档中的 CLI 用两种预设跑完全部 1,634 张图。Ocrs 为相同清单和固定模型的存档输出。全量包含工程调优用过的页，按标注数组拼接参考文本。HierText 文档明确指出行列表可能偏离实际阅读顺序。下表按 NFC 和空白归一化，单字符规范化与旧报告有细微差别。 [HierText 标注说明](https://github.com/google-research-datasets/hiertext#annotations)

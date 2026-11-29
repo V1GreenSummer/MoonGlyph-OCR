@@ -35,6 +35,12 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   });
   const input = page.locator("input[type=file]");
   const button = page.getByRole("button", { name: "Recognize" });
+  const formOrder = await page.evaluate(async () => {
+    const { rowOrderWithSlope } = await import("/vision.mjs");
+    const boxes = [[10, 14, 70, 34], [210, 34, 270, 54], [10, 39, 70, 59], [210, 59, 270, 79]];
+    return Array.from(rowOrderWithSlope(boxes, [0.1, 0.1, 0.1, 0.1]));
+  });
+  assert.deepEqual(formOrder, [0, 1, 2, 3]);
   assert.equal(await page.locator("select").inputValue(), "document");
   for (const preset of ["fast", "document", "form", "line"]) {
     await page.locator("select").selectOption(preset);

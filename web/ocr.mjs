@@ -267,14 +267,16 @@ export async function createOcr({
           region.bounds = { left, top, right, bottom };
         }
         regions.push(region);
-        if (sectionLayout) slopes.push(core.baselineSlope?.(crop) ?? 0);
+        if (sectionLayout || preset === "form") slopes.push(core.baselineSlope?.(crop) ?? 0);
       }
     }
     let ordered = regions;
     if (preset === "line") {
       ordered = core.lineOrder(regions.map(rectangle)).map(index => regions[index]);
     } else if (preset === "form") {
-      ordered = core.rowOrder(regions.map(rectangle)).map(index => regions[index]);
+      const boxes = regions.map(rectangle);
+      const order = core.rowOrderWithSlope?.(boxes, slopes) ?? core.rowOrder(boxes);
+      ordered = order.map(index => regions[index]);
     } else if (sectionLayout) {
       const boxes = regions.map(rectangle);
       const texts = regions.map(({ text }) => text);

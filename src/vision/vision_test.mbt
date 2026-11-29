@@ -695,3 +695,20 @@ test "form layout keeps slightly misaligned field values on their rows" {
   let order = @vision.row_order_by([0, 1, 2, 3], index => boxes[index])
   assert_eq(order, [1, 0, 3, 2])
 }
+
+///|
+test "form layout aligns rows across a tilted page" {
+  let boxes = [
+    @ocr.Box::new(10, 14, 70, 34),
+    @ocr.Box::new(210, 34, 270, 54),
+    @ocr.Box::new(10, 39, 70, 59),
+    @ocr.Box::new(210, 59, 270, 79),
+  ]
+  let items = [0, 1, 2, 3]
+  let bounds = index => boxes[index]
+  assert_eq(@vision.row_order_by(items, bounds), [0, 2, 1, 3])
+  assert_eq(
+    @vision.row_order_with_slope_by(items, bounds, _ => 0.1F),
+    [0, 1, 2, 3],
+  )
+}

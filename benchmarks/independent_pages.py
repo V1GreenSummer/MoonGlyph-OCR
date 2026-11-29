@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 from urllib.parse import urlencode
@@ -59,7 +60,10 @@ def english_page(output, offset):
     )
 
 
-def xfund_pages(output, archive_dir, language, phase=1):
+def xfund_pages(output, archive_dir, language, phase=1, tilt=0):
+    if tilt:
+        from PIL import Image
+
     source = archive_dir / f"{language}.val.json"
     archive = archive_dir / f"{language}.val.zip"
     for path in (source, archive):
@@ -72,10 +76,18 @@ def xfund_pages(output, archive_dir, language, phase=1):
             page = pages[offset]
             labels = [item for item in page["document"] if item["text"].strip()]
             name = page["img"]["fname"]
+            data = images.read(name)
+            if tilt:
+                with Image.open(BytesIO(data)) as original, BytesIO() as stream:
+                    original.convert("RGB").rotate(
+                        tilt, resample=Image.Resampling.BICUBIC, expand=True, fillcolor="white",
+                    ).save(stream, format="PNG")
+                    data = stream.getvalue()
+                name = Path(name).stem + ".png"
             yield save_page(
-                output, name, images.read(name), source=page["uid"],
+                output, name, data, source=page["uid"],
                 reference="\n".join(item["text"] for item in labels),
-                labels=labels,
+                **({"tilt_degrees": tilt} if tilt else {"labels": labels}),
             )
 
 
@@ -108,10 +120,14 @@ def main():
     parser.add_argument("--xfund", type=Path, help="directory with official XFUND v1.0 validation JSON and ZIP")
     parser.add_argument("--xfund-phase", type=int, choices=(0, 1), default=1,
                         help="select even or odd XFUND validation rows")
+    parser.add_argument("--xfund-tilt", type=int, choices=range(-10, 11), default=0,
+                        help="rotate XFUND inputs for a reading-order check, preserving the transcript")
     parser.add_argument("--exclude-english", type=Path, help="first English manifest for source-disjoint confirmation")
     args = parser.parse_args()
     if args.dataset in ("zh", "ja") and args.xfund is None:
         parser.error("--xfund is required for Chinese and Japanese")
+    if args.xfund_tilt and args.dataset not in ("zh", "ja"):
+        parser.error("--xfund-tilt requires Chinese or Japanese XFUND")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.dataset == "en":
         offsets = ENGLISH_CONFIRMATION_OFFSETS if args.exclude_english else ENGLISH_OFFSETS
@@ -128,7 +144,7 @@ def main():
     elif args.dataset == "ko":
         pages = list(korean_pages(args.output))
     else:
-        pages = list(xfund_pages(args.output, args.xfund, args.dataset, args.xfund_phase))
+        pages = list(xfund_pages(args.output, args.xfund, args.dataset, args.xfund_phase, args.xfund_tilt))
     if len({page["sha256"] for page in pages}) != len(pages):
         raise ValueError("duplicate image in evaluation")
     (args.output / "cases.json").write_text(

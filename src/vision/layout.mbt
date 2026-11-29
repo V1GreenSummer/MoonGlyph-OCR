@@ -14,7 +14,28 @@ priv struct Placed[T] {
 ///|
 /// Read aligned fields from left to right within each visual row.
 pub fn[T] row_order_by(items : Array[T], bounds : (T) -> @ocr.Box) -> Array[T] {
-  let positions = items.map(value => { value, bounds: bounds(value), anchor: false })
+  order_rows(items, bounds, 0.0F)
+}
+
+///|
+/// Order form fields by the page's dominant baseline without changing their bounds.
+pub fn[T] row_order_with_slope_by(
+  items : Array[T],
+  bounds : (T) -> @ocr.Box,
+  baseline_slope : (T) -> Float,
+) -> Array[T] {
+  order_rows(items, bounds, dominant_skew(items, bounds, baseline_slope))
+}
+
+///|
+fn[T] order_rows(
+  items : Array[T],
+  bounds : (T) -> @ocr.Box,
+  skew : Float,
+) -> Array[T] {
+  let positions = items.map(value => {
+    { value, bounds: deskew_bounds(bounds(value), skew), anchor: false }
+  })
   positions.sort_by((a, b) => {
     let first = a.bounds
     let second = b.bounds
@@ -86,18 +107,7 @@ pub fn[T] sectioned_order_by(
     Some(slope) => dominant_skew(items, bounds, slope)
     None => 0.0F
   }
-  let positions = items.map(value => {
-    let box = bounds(value)
-    if skew == 0.0F {
-      return (value, box)
-    }
-    let center = @float.Float::from_int(box.left + box.right) * 0.5F
-    let offset = (center * skew).to_int()
-    (
-      value,
-      @ocr.Box::new(box.left, box.top - offset, box.right, box.bottom - offset),
-    )
-  })
+  let positions = items.map(value => (value, deskew_bounds(bounds(value), skew)))
   guard positions.get(0) is Some(_) else { return [] }
   positions.sort_by((a, b) => {
     let first = a.1
@@ -154,6 +164,16 @@ pub fn[T] sectioned_order_by(
     section = end
   }
   result
+}
+
+///|
+fn deskew_bounds(box : @ocr.Box, skew : Float) -> @ocr.Box {
+  if skew == 0.0F {
+    return box
+  }
+  let center = @float.Float::from_int(box.left + box.right) * 0.5F
+  let offset = (center * skew).to_int()
+  @ocr.Box::new(box.left, box.top - offset, box.right, box.bottom - offset)
 }
 
 ///|
