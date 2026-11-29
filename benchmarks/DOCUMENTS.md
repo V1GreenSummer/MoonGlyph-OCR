@@ -287,6 +287,28 @@ python benchmarks/table_structure.py tables.jsonl tables-prefix.tar.gz "$NATIVE"
   .assets/models/slanet-plus-portable.onnx .assets/table-structure-results
 ```
 
+### 识别整页中的指定表格
+
+v0.10.0 的 CLI 和网页组件可以接收一张正向整页图片，以及调用方指定的表格矩形。坐标从解码后图片的左上角起算，右边和底边为开区间。输出中的 `cells[].bounds` 对应整页像素，可直接用于图片预览叠加、单元格点击定位和批注。
+
+```sh
+./moonglyph-ocr page.png --preset form --table-model slanet-plus-portable.onnx \
+  --table-region 147,93,787,453
+```
+
+```js
+const table = await engine.recognizeTable(file, {
+  region: { left: 147, top: 93, right: 787, bottom: 453 },
+});
+```
+
+```moonbit
+let region : @browser.Bounds = { left: 147, top: 93, right: 787, bottom: 453 }
+let table = engine.recognize_table(@browser.ImageSource::from_bytes(image_bytes), region~)
+```
+
+用下文的 40 张 PubTabNet 确认图复测。将每张原始表格裁图放到一张带页眉的新图中，裁图左上角位于整页的第 147 列和第 93 行，以零为起点。Linux CLI 和 Chromium 中的 MoonBit 类型接口分别比较裁图、整页两条调用路径。两端均有 40 / 40 张结果在换算坐标后完全相同，覆盖 2,496 个单元格的文字、行列、跨度、表头与坐标。
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。
