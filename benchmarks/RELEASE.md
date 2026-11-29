@@ -50,9 +50,9 @@
 
 ## 真实中日韩文档
 
-中、日文使用 XFUND v1.0 的验证表单各 25 页。韩文使用 KoOCR-Bench v2 中韩国政府公报和 KDI 报告，每一来源取一页，再按 ID 排序抽取 31 页。三个子集有 18、15 和 17 页的参考文本同时含 ASCII 字母。英语和对应语言包一同用于 Tesseract 5.5.5 的全页自动分割模式 `--psm 3`。MoonBitOCR 用文档预设、完整 ORT 1.30.0 和语言对应的 PP-OCRv5 识别模型。 [XFUND](https://github.com/doc-analysis/XFUND/releases/tag/v1.0) · [KoOCR-Bench v2](https://huggingface.co/datasets/schift-io/koocr-bench-v2) · [Tesseract 语种权重](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+中、日文使用 XFUND v1.0 的验证表单各 25 页。韩文使用 KoOCR-Bench v2 中韩国政府公报和 KDI 报告，每一来源取一页，再按 ID 排序抽取 31 页。三个子集有 18、15 和 17 页的参考文本同时含 ASCII 字母。英语和对应语言包一同用于 Tesseract 5.5.5 的全页自动分割模式 `--psm 3`。MoonGlyph OCR 用文档预设、完整 ORT 1.30.0 和语言对应的 PP-OCRv5 识别模型。 [XFUND](https://github.com/doc-analysis/XFUND/releases/tag/v1.0) · [KoOCR-Bench v2](https://huggingface.co/datasets/schift-io/koocr-bench-v2) · [Tesseract 语种权重](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
 
-| 语料 | MoonBitOCR CER | Tesseract CER | MoonBitOCR 字符覆盖 | Tesseract 字符覆盖 |
+| 语料 | MoonGlyph OCR CER | Tesseract CER | MoonGlyph OCR 字符覆盖 | Tesseract 字符覆盖 |
 | --- | ---: | ---: | ---: | ---: |
 | XFUND 中文 25 页 | 62.46% | 56.63% | 93.99% | 83.98% |
 | XFUND 日文 25 页 | 37.97% | 44.35% | 91.11% | 87.05% |
@@ -78,7 +78,7 @@ python benchmarks/independent_pages.py ko .assets/release-ko
 python benchmarks/independent_pages.py zh .assets/release-zh --xfund .assets/xfund
 python benchmarks/independent_pages.py ja .assets/release-ja --xfund .assets/xfund
 
-NATIVE=.assets/ci/native-package/moonbitocr-linux-x86_64/moonbitocr
+NATIVE=.assets/ci/native-package/moonglyph-ocr-linux-x86_64/moonglyph-ocr
 "$NATIVE" --words --batch .assets/release-en/paths.json > moon-document.ndjson
 "$NATIVE" --preset fast --words --batch .assets/release-en/paths.json > moon-fast.ndjson
 env RTEN_NUM_THREADS=1 RAYON_NUM_THREADS=1 OCR_BENCH_LAYOUT=1 OCR_BENCH_WORDS=1 \

@@ -44,7 +44,7 @@ def main():
     env.update(RTEN_NUM_THREADS="1", RAYON_NUM_THREADS="1")
     engines = list(commands)
     all_trials = []
-    with TemporaryDirectory(prefix="moonbitocr-") as tmp:
+    with TemporaryDirectory(prefix="moonglyph-ocr-") as tmp:
         rss = Path(tmp) / "rss.txt"
         for index, page in enumerate(cases):
             image = page["image"]

@@ -76,7 +76,7 @@ fn moon_boxes(lines : Array[Json]) -> Array[@ocr.Box] raise BenchmarkError {
         },
         ..
       } else {
-      raise BadArguments("expected a MoonBitOCR region with bounds")
+      raise BadArguments("expected a MoonGlyph OCR region with bounds")
     }
     boxes.push(
       @ocr.Box::new(
@@ -242,7 +242,7 @@ async fn compare_layout(
     let (image, references) = sample
     guard @json.parse(measure(moon + [image, "--json"]).transcript)
       is Array(regions) else {
-      raise BadArguments("expected MoonBitOCR layout JSON")
+      raise BadArguments("expected MoonGlyph OCR layout JSON")
     }
     comparison.add(
       references.map(vertex_bounds),

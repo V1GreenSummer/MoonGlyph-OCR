@@ -40,7 +40,7 @@ if (measureMemory && (process.platform !== "linux" ||
   throw new Error("Browser PSS measurement requires Chromium on Linux");
 }
 if (measureMemory && previousBundle) {
-  throw new Error("Run PSS measurements with one MoonBitOCR build at a time");
+  throw new Error("Run PSS measurements with one MoonGlyph OCR build at a time");
 }
 const root = fileURLToPath(new URL("../", import.meta.url));
 const modules = resolve(npmDir, "node_modules");

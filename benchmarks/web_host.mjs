@@ -34,7 +34,7 @@ export async function withBrowser(modules, chromium, routes, run) {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
     if (path === "/" && !routes.has(path)) {
       response.writeHead(200, { "Content-Type": "text/html" });
-      response.end("<!doctype html><meta charset=utf-8><title>MoonBitOCR integration test</title>");
+      response.end("<!doctype html><meta charset=utf-8><title>MoonGlyph OCR integration test</title>");
       return;
     }
     const asset = routes.get(path);
