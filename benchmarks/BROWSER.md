@@ -100,7 +100,7 @@ python benchmarks/receipt_fields.py /path/to/test.parquet .assets/cord-pages/pag
 
 ### 从整张收据提取日期和总额
 
-补测 SROIE 固定 Parquet 版本的 361 张英文收据。示例从 Linux CLI 的 `form` 行框和转录中选择日期和总额，使用日期格式、金额关键字和相邻文本位置。提取时只传入 OCR 结果，评分阶段读取字段标注。日期按日月年或年/月/日解析，金额按十进制数比较。51 个日期标注和 18 个总额标注不在本轮可解析的格式内，计分分母见下表。 [原始挑战](https://rrc.cvc.uab.es/?ch=13) · [固定数据修订](https://huggingface.co/datasets/jsdnrs/ICDAR2019-SROIE/tree/497618b2734f23edf1f47213fc0cad93a5027968)
+补测 SROIE 固定 Parquet 版本的 361 张英文收据。示例从 Linux CLI 的 `form` 行框和转录中得到日期和总额候选，评分阶段才读取字段标注。早期规则按数字日期和金额关键字提取，51 个日期和 18 个总额标注超出当时可解析的格式。 [原始挑战](https://rrc.cvc.uab.es/?ch=13) · [固定数据修订](https://huggingface.co/datasets/jsdnrs/ICDAR2019-SROIE/tree/497618b2734f23edf1f47213fc0cad93a5027968)
 
 | 完全匹配 | 原尺寸 | 超限图像先缩放 |
 | --- | ---: | ---: |
@@ -111,6 +111,34 @@ python benchmarks/receipt_fields.py /path/to/test.parquet .assets/cord-pages/pag
 原图有 55 张超过图片像素上限。第二次只将这些图片的长边缩至 2,400 像素，再跑同一提取规则。缩放后，43 个计分日期和 30 个计分总额未提取到值。
 
 ```sh
-python benchmarks/sroie_fields.py test-00000-of-00001.parquet "$NATIVE" .assets/sroie-original
-python benchmarks/sroie_fields.py test-00000-of-00001.parquet "$NATIVE" .assets/sroie-fit --fit-large
+baseline=$(mktemp)
+git show d7340b1:benchmarks/sroie_fields.py > "$baseline"
+python "$baseline" test-00000-of-00001.parquet "$NATIVE" .assets/sroie-original
+python "$baseline" test-00000-of-00001.parquet "$NATIVE" .assets/sroie-fit --fit-large
+```
+
+### 改进日期与总额候选
+
+新增英文月份日期，例如 `16 MAR 2018`。总额候选会结合应付标签、同一行或紧邻下一行的金额位置，以及付款金额的佐证。两版规则使用完全相同的 OCR 行框。日期按新规则可解析的参考标注作为共同分母，金额按十进制数比较。
+
+| 完全匹配 | 旧规则 | 新规则 |
+| --- | ---: | ---: |
+| 原 361 张，日期 | 255 / 360 | 291 / 360 |
+| 原 361 张，总额 | 187 / 343 | 230 / 343 |
+| 另外 100 张，日期 | 67 / 98 | 78 / 98 |
+| 另外 100 张，总额 | 45 / 87 | 58 / 87 |
+
+确认集取同一修订的训练分割，按归档顺序去掉自身重复和与前 361 张字节相同的图片，再取前 100 张。全部 100 张均完成 OCR。两组均以同一口径比较字段候选。原 361 张中的数字日期子集为 255/310 和 254/310。确认集有 13 个日期和 9 个总额未提取到值。
+
+识别单张收据时可直接把 JSON 交给提取器。此模式依赖 Python 标准库，输出日期和十进制金额字符串，缺失字段为 `null`。
+
+```sh
+./moonglyph-ocr receipt.png --preset form --json | python benchmarks/sroie_fields.py extract -
+```
+
+复跑确认集时传入固定修订的训练和测试 Parquet 文件。
+
+```sh
+python benchmarks/sroie_fields.py train-00000-of-00001.parquet "$NATIVE" .assets/sroie-confirmation \
+  --fit-large --exclude-images-in test-00000-of-00001.parquet --limit 100
 ```
