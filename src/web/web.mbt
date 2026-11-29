@@ -50,24 +50,37 @@ extern "js" fn invalid_table(message : String) -> String =
 
 ///|
 #export_name("tableDetectorInput")
-pub fn table_detector_input(page : @image.ImageData) -> JsInput {
-  let size = @vision.table_detector_size
-  let (input, destination) = allocate_input(size, size)
-  @vision.table_detection_input(page, destination)
+pub fn table_detector_input(page : @image.ImageData, profile : @vision.TableDetectorProfile) -> JsInput {
+  let (width, height) = profile.size()
+  let (input, destination) = allocate_input(width, height)
+  @vision.table_detection_input(page, destination, profile~)
   input
 }
 
 ///|
+extern "js" fn invalid_table_detector() -> @vision.TableDetectorProfile =
+  #| () => { throw new Error("Expected PP-DocLayout-S or PicoDet_layout_1x_table"); }
+
+///|
+#export_name("tableDetectorProfile")
+pub fn table_detector_profile(height : Int, width : Int) -> @vision.TableDetectorProfile {
+  match @vision.table_detector_profile(height, width) {
+    Some(profile) => profile
+    None => invalid_table_detector()
+  }
+}
+
+///|
 #export_name("tableDetectorScale")
-pub fn table_detector_scale(page : @image.ImageData) -> FixedArray[Float] {
-  FixedArray::from_array(@vision.table_detection_scale(page.width, page.height))
+pub fn table_detector_scale(page : @image.ImageData, profile : @vision.TableDetectorProfile) -> FixedArray[Float] {
+  FixedArray::from_array(@vision.table_detection_scale(page.width, page.height, profile~))
 }
 
 ///|
 #export_name("decodeTableDetections")
-pub fn decode_table_detections(page : @image.ImageData, data : FloatBuffer) -> String {
+pub fn decode_table_detections(page : @image.ImageData, data : FloatBuffer, profile : @vision.TableDetectorProfile) -> String {
   let detections = @vision.decode_table_detections(
-    borrow_floats(data)[:], page.width, page.height,
+    borrow_floats(data)[:], page.width, page.height, profile~,
   )
   Json::array(detections.map(detection => Json::object({
     "bounds": detection.bounds.to_json(),

@@ -35,6 +35,14 @@ https://huggingface.co/PaddlePaddle/PP-DocLayout-S
 https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX/resolve/7e851b9e5ad66613d7318a3213ab3336ebe0a514/pp_doclayout_s.onnx
 33688dbee1c23e34b81777e97cb428eb40f24b242c02b5f623484959e830aec8
 
+Optional PicoDet_layout_1x_table detector
+Copyright Baidu and/or the applicable PaddleOCR rights holders
+Licensed under the Apache License, Version 2.0
+
+https://huggingface.co/PaddlePaddle/PicoDet_layout_1x_table/tree/a85fc8c201fff0db451cde0d6664976fcc05f8ac
+https://github.com/GreatV/oar-ocr/releases/download/v0.3.0/picodet_layout_1x_table.onnx
+e62882aa0eedd7aa417e7a1ef0042f1a106a2492f32c2fed492e9b3145c2d1ba
+
 Optional PP-OCRv6 Small text recognizer
 Copyright Baidu and/or the applicable PaddleOCR rights holders
 Licensed under the Apache License, Version 2.0

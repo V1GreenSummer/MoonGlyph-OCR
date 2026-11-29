@@ -152,6 +152,7 @@ export async function createOcr({
   let orientation;
   let table;
   let tableDetector;
+  let tableDetectorProfile;
   try {
     rec = await openModel(runtime, recognizerBytes, options);
     if (orientationBytes !== undefined) orientation = await openModel(runtime, orientationBytes, options);
@@ -160,8 +161,14 @@ export async function createOcr({
       tableDetector = await runtime.InferenceSession.create(tableDetectorBytes, { logSeverityLevel: 3, ...options });
       if (tableDetector.inputNames.join(",") !== "image,scale_factor" ||
           tableDetector.outputNames.join(",") !== "fetch_name_0,fetch_name_1") {
-        throw new Error("Expected the PP-DocLayout-S table detector");
+        throw new Error("Expected a compatible GFL table detector");
       }
+      const shape = tableDetector.inputMetadata[0]?.shape;
+      if (shape?.length !== 4 || shape[1] !== 3 ||
+          !Number.isInteger(shape[2]) || !Number.isInteger(shape[3])) {
+        throw new Error("Invalid table detector input shape");
+      }
+      tableDetectorProfile = core.tableDetectorProfile(shape[2], shape[3]);
     }
   } catch (error) {
     for (const model of [tableDetector, table, orientation, rec, det]) await model?.release().catch(() => {});
@@ -169,17 +176,18 @@ export async function createOcr({
   }
 
   async function detectTables(page) {
-    const input = core.tableDetectorInput(page);
+    const input = core.tableDetectorInput(page, tableDetectorProfile);
     const image = new runtime.Tensor("float32", input.data, input.dims);
     let scale;
     let data;
     try {
-      scale = new runtime.Tensor("float32", Float32Array.from(core.tableDetectorScale(page)), [1, 2]);
+      const scaleFactors = Float32Array.from(core.tableDetectorScale(page, tableDetectorProfile));
+      scale = new runtime.Tensor("float32", scaleFactors, [1, 2]);
       ({ fetch_name_0: data } = await tableDetector.run({ image, scale_factor: scale }, ["fetch_name_0"]));
       if (data?.type !== "float32" || data.dims.length !== 2 || data.dims[1] !== 6 || data.dims[0] > 100) {
-        throw new Error("Invalid PP-DocLayout-S output shape");
+        throw new Error("Invalid table detector output shape");
       }
-      return JSON.parse(core.decodeTableDetections(page, data.data));
+      return JSON.parse(core.decodeTableDetections(page, data.data, tableDetectorProfile));
     } finally {
       data?.dispose();
       scale?.dispose();
@@ -355,7 +363,7 @@ export async function createOcr({
         throw new Error("Table recognition requires a SLANet model and an upright table image");
       }
       if (automatic && tableDetector === undefined) {
-        throw new Error("Automatic table recognition requires a PP-DocLayout-S table detector");
+        throw new Error("Automatic table recognition requires a table detector");
       }
       let source = await preparePage();
       if (automatic) return recognizeAutomaticTables(source);

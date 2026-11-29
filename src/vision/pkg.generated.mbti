@@ -36,7 +36,7 @@ pub fn decode_page(Bytes) -> @image.ImageData raise
 
 pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32, image_coordinates? : Bool) -> TableLayout raise TableDecodeError
 
-pub fn decode_table_detections(ArrayView[Float], Int32, Int32) -> Array[TableDetection]
+pub fn decode_table_detections(ArrayView[Float], Int32, Int32, profile? : TableDetectorProfile) -> Array[TableDetection]
 
 pub let default_recognizer_limit : Int32
 
@@ -78,9 +78,11 @@ pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Fl
 
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
 
-pub fn table_detection_input(@image.ImageData, MutArrayView[Float]) -> Unit
+pub fn table_detection_input(@image.ImageData, MutArrayView[Float], profile? : TableDetectorProfile) -> Unit
 
-pub fn table_detection_scale(Int32, Int32) -> Array[Float]
+pub fn table_detection_scale(Int32, Int32, profile? : TableDetectorProfile) -> Array[Float]
+
+pub fn table_detector_profile(Int32, Int32) -> TableDetectorProfile?
 
 pub let table_detector_size : Int32
 
@@ -173,6 +175,12 @@ pub struct TableDetection {
 }
 pub fn TableDetection::recognition_bounds(Self, Int32, Int32) -> @moonglyph-ocr.Box
 pub fn TableDetection::to_json(Self) -> @json.Json
+
+pub(all) enum TableDetectorProfile {
+  DocLayoutS
+  PicoDetTable
+}
+pub fn TableDetectorProfile::size(Self) -> (Int32, Int32)
 
 #derive(@json.ToJson)
 pub struct TableLayout {

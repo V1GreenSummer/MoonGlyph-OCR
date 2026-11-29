@@ -2,6 +2,7 @@
 pub struct TableDetector {
   priv runtime : @raw.Runtime
   priv session : @session.Session
+  priv profile : @vision.TableDetectorProfile
 }
 
 ///|
@@ -21,9 +22,13 @@ pub fn TableDetector::open(
   guard session.input_count() == 2 &&
     session.input_name(0) == "image" && session.input_name(1) == "scale_factor" &&
     session.output_count() == 2 && session.output_name(0) == "fetch_name_0" else {
-    raise InvalidModel("expected the PP-DocLayout-S table detector")
+    raise InvalidModel("expected a compatible GFL table detector")
   }
-  { runtime, session }
+  guard session.input_dimensions(0) is [_, @session.Fixed(3L), @session.Fixed(height), @session.Fixed(width)] &&
+    @vision.table_detector_profile(height.to_int(), width.to_int()) is Some(profile) else {
+    raise InvalidModel("expected PP-DocLayout-S or PicoDet_layout_1x_table")
+  }
+  { runtime, session, profile }
 }
 
 ///|
@@ -45,24 +50,25 @@ fn TableDetector::detect_page(
   self : TableDetector,
   image : @image.ImageData,
 ) -> Array[@vision.TableDetection] raise {
-  let size = @vision.table_detector_size
-  let values = Array::make(3 * size * size, 0.0F)
-  @vision.table_detection_input(image, values.mut_view())
+  let profile = self.profile
+  let (width, height) = profile.size()
+  let values = Array::make(3 * width * height, 0.0F)
+  @vision.table_detection_input(image, values.mut_view(), profile~)
   let pixels = @tensor.Tensor::from_f32(
-    self.runtime, [1L, 3L, size.to_int64(), size.to_int64()], values,
+    self.runtime, [1L, 3L, height.to_int64(), width.to_int64()], values,
   )
   defer (pixels.close() catch { _ => () })
   let scale = @tensor.Tensor::from_f32(
-    self.runtime, [1L, 2L], @vision.table_detection_scale(image.width, image.height),
+    self.runtime, [1L, 2L], @vision.table_detection_scale(image.width, image.height, profile~),
   )
   defer (scale.close() catch { _ => () })
   let outputs = self.session.run(["image", "scale_factor"], [pixels, scale], ["fetch_name_0"])
   let detections = outputs[0]
   defer (detections.close() catch { _ => () })
   guard detections.shape() is [rows, 6L] && rows >= 0L && rows <= 100L else {
-    raise InvalidModel("invalid PP-DocLayout-S output shape")
+    raise InvalidModel("invalid table detector output shape")
   }
-  @vision.decode_table_detections(detections.read_f32()[:], image.width, image.height)
+  @vision.decode_table_detections(detections.read_f32()[:], image.width, image.height, profile~)
 }
 
 ///|

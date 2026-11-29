@@ -13,39 +13,79 @@ pub extend TableDetection with ToJson::{to_json}
 pub let table_detector_size : Int = 480
 
 ///|
+pub(all) enum TableDetectorProfile {
+  DocLayoutS
+  PicoDetTable
+}
+
+///|
+pub fn table_detector_profile(height : Int, width : Int) -> TableDetectorProfile? {
+  match (height, width) {
+    (480, 480) => Some(DocLayoutS)
+    (800, 608) => Some(PicoDetTable)
+    _ => None
+  }
+}
+
+///|
+pub fn TableDetectorProfile::size(self : TableDetectorProfile) -> (Int, Int) {
+  match self {
+    DocLayoutS => (table_detector_size, table_detector_size)
+    PicoDetTable => (608, 800)
+  }
+}
+
+///|
 pub fn table_detection_input(
   image : @image.ImageData,
   output : MutArrayView[Float],
+  profile~ : TableDetectorProfile = DocLayoutS,
 ) -> Unit {
-  let size = table_detector_size
-  sample_bgr_into(
-    image,
-    axis_crop(@ocr.Box::new(0, 0, image.width, image.height)),
-    size, size, size, true, output, rgb=true,
-  )
+  let (width, height) = profile.size()
+  match profile {
+    DocLayoutS =>
+      sample_bgr_into(
+        image,
+        axis_crop(@ocr.Box::new(0, 0, image.width, image.height)),
+        width, height, width, true, output, rgb=true,
+      )
+    PicoDetTable => sample_cubic_rgb(image, width, height, output)
+  }
 }
 
 ///|
-pub fn table_detection_scale(width : Int, height : Int) -> Array[Float] {
-  let size = @float.Float::from_int(table_detector_size)
-  [size / @float.Float::from_int(height), size / @float.Float::from_int(width)]
+pub fn table_detection_scale(
+  width : Int,
+  height : Int,
+  profile~ : TableDetectorProfile = DocLayoutS,
+) -> Array[Float] {
+  let (target_width, target_height) = profile.size()
+  [
+    @float.Float::from_int(target_height) / @float.Float::from_int(height),
+    @float.Float::from_int(target_width) / @float.Float::from_int(width),
+  ]
 }
 
 ///|
-/// Interpret PP-DocLayout-S detection rows. The exported count equals the
+/// Interpret GFL detection rows. The exported count equals the
 /// result's row dimension. Low-confidence NMS candidates remain in the graph.
 pub fn decode_table_detections(
   values : ArrayView[Float],
   width : Int,
   height : Int,
+  profile~ : TableDetectorProfile = DocLayoutS,
 ) -> Array[TableDetection] {
   let result = []
   let limit_x = @float.Float::from_int(width)
   let limit_y = @float.Float::from_int(height)
+  let (label, minimum_score) = match profile {
+    PicoDetTable => (0.0F, 0.31F)
+    DocLayoutS => (8.0F, 0.3F)
+  }
   for offset in 0..<(values.length() / 6) {
     let row = values[offset * 6:offset * 6 + 6]
     let confidence = row[1]
-    if row[0] != 8.0F || !(confidence >= 0.3F && confidence <= 1.0F) {
+    if row[0] != label || !(confidence >= minimum_score && confidence <= 1.0F) {
       continue
     }
     let left = row[2]

@@ -215,7 +215,7 @@ extern "js" fn recognize_tables_json(
   #| async (engine, image) => JSON.stringify(await engine.recognizeTables(image), (_, value) => value ?? undefined)
 
 ///|
-/// Locate and recognize tables in an upright image using PP-DocLayout-S and SLANet.
+/// Locate tables using PP-DocLayout-S or PicoDet_layout_1x_table, then recognize each with SLANet.
 pub async fn Engine::recognize_tables(
   self : Engine,
   image : ImageSource,
