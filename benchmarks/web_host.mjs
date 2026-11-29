@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 
 export function moonRoutes(root, dist, bundle) {
   const runtime = bundle ?? dist;
@@ -21,7 +22,7 @@ const types = new Map([
   [".png", "image/png"], [".jpg", "image/jpeg"], [".html", "text/html"],
 ]);
 
-export async function withBrowser(modules, chromium, routes, run) {
+export async function withBrowser(modules, chromium, routes, run, onAsset) {
   const playwright = await import(
     pathToFileURL(join(modules, "playwright-core", "index.mjs"))
   );
@@ -44,8 +45,12 @@ export async function withBrowser(modules, chromium, routes, run) {
     }
     try {
       const body = await readFile(asset);
-      response.writeHead(200, { "Content-Type": types.get(extname(asset)) ?? "application/octet-stream" });
+      response.writeHead(200, {
+        "Content-Type": types.get(extname(asset)) ?? "application/octet-stream",
+        "Content-Length": body.length,
+      });
       response.end(body);
+      onAsset?.(path, body.length);
     } catch {
       response.writeHead(404).end();
     }
@@ -66,5 +71,58 @@ export async function withBrowser(modules, chromium, routes, run) {
   } finally {
     await browser?.close();
     server.close();
+  }
+}
+
+export async function measureBrowserPss(page, operation) {
+  const cdp = await page.context().browser().newBrowserCDPSession();
+  const interval = 100;
+  async function sample() {
+    const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+    const pids = [...new Set(processInfo.map(({ id }) => id))];
+    const values = await Promise.all(pids.map(async (pid) => {
+      try {
+        const stats = await readFile(`/proc/${pid}/smaps_rollup`, "utf8");
+        const pss = stats.match(/^Pss:\s+(\d+) kB$/m);
+        if (!pss) throw new Error(`No PSS in Chromium process ${pid}`);
+        return Number(pss[1]);
+      } catch (error) {
+        if (error.code === "ENOENT" || error.code === "ESRCH") return 0;
+        throw error;
+      }
+    }));
+    if (!values.some((value) => value > 0)) throw new Error("No Chromium PSS samples");
+    return values.reduce((total, value) => total + value, 0);
+  }
+  try {
+    const baseline = await sample();
+    let peak = baseline;
+    let samples = 1;
+    const stop = new AbortController();
+    const polling = (async () => {
+      while (!stop.signal.aborted) {
+        await delay(interval, undefined, { signal: stop.signal });
+        peak = Math.max(peak, await sample());
+        ++samples;
+      }
+    })().catch((error) => {
+      if (error.name !== "AbortError") return error;
+    });
+    let records;
+    try {
+      records = await operation();
+    } finally {
+      stop.abort();
+      const failure = await polling;
+      if (failure) throw failure;
+    }
+    peak = Math.max(peak, await sample());
+    ++samples;
+    return {
+      records,
+      memory: { baseline_pss_kib: baseline, peak_pss_kib: peak, samples, interval_ms: interval },
+    };
+  } finally {
+    await cdp.detach();
   }
 }

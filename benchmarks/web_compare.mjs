@@ -1,8 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import { moonRoutes, withBrowser } from "./web_host.mjs";
+import { measureBrowserPss, moonRoutes, withBrowser } from "./web_host.mjs";
 
 const [npmDir, chromium, ocrsDir, moonDet, moonRec, ocrsDet, ocrsRec, manifest, repeats, output, bundle] =
   process.argv.slice(2);
@@ -154,65 +153,12 @@ async function recognize(page, engines) {
   }, { images, trials, tileSize, stripHeight, detectorLimit, recognizerLimit, anchorLayout, sectionLayout, engines });
 }
 
-async function measurePss(page, engine) {
-  const cdp = await page.context().browser().newBrowserCDPSession();
-  const interval = 100;
-  async function sample() {
-    const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
-    const pids = [...new Set(processInfo.map(({ id }) => id))];
-    const values = await Promise.all(pids.map(async (pid) => {
-      try {
-        const stats = await readFile(`/proc/${pid}/smaps_rollup`, "utf8");
-        const pss = stats.match(/^Pss:\s+(\d+) kB$/m);
-        if (!pss) throw new Error(`No PSS in Chromium process ${pid}`);
-        return Number(pss[1]);
-      } catch (error) {
-        if (error.code === "ENOENT" || error.code === "ESRCH") return 0;
-        throw error;
-      }
-    }));
-    if (!values.some((value) => value > 0)) throw new Error("No Chromium PSS samples");
-    return values.reduce((total, value) => total + value, 0);
-  }
-  try {
-    const baseline = await sample();
-    let peak = baseline;
-    let samples = 1;
-    const stop = new AbortController();
-    const polling = (async () => {
-      while (!stop.signal.aborted) {
-        await delay(interval, undefined, { signal: stop.signal });
-        peak = Math.max(peak, await sample());
-        ++samples;
-      }
-    })().catch((error) => {
-      if (error.name !== "AbortError") return error;
-    });
-    let records;
-    try {
-      records = await recognize(page, [engine]);
-    } finally {
-      stop.abort();
-      const failure = await polling;
-      if (failure) throw failure;
-    }
-    peak = Math.max(peak, await sample());
-    ++samples;
-    return {
-      records,
-      memory: { baseline_pss_kib: baseline, peak_pss_kib: peak, samples, interval_ms: interval },
-    };
-  } finally {
-    await cdp.detach();
-  }
-}
-
 let records;
 if (measureMemory) {
   records = {};
   const memory = {};
   for (const engine of ["moon", "ocrs"]) {
-    const result = await withBrowser(modules, chromium, routes, (page) => measurePss(page, engine));
+    const result = await withBrowser(modules, chromium, routes, (page) => measureBrowserPss(page, () => recognize(page, [engine])));
     records[engine] = result.records[engine];
     memory[engine] = result.memory;
   }

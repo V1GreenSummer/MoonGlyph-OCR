@@ -59,7 +59,7 @@ def english_page(output, offset):
     )
 
 
-def xfund_pages(output, archive_dir, language):
+def xfund_pages(output, archive_dir, language, phase=1):
     source = archive_dir / f"{language}.val.json"
     archive = archive_dir / f"{language}.val.zip"
     for path in (source, archive):
@@ -68,7 +68,7 @@ def xfund_pages(output, archive_dir, language):
                 raise ValueError(f"Unexpected XFUND checksum for {path}")
     pages = json.loads(source.read_text(encoding="utf-8"))["documents"]
     with zipfile.ZipFile(archive) as images:
-        for offset in range(1, len(pages), 2):
+        for offset in range(phase, len(pages), 2):
             page = pages[offset]
             labels = [item for item in page["document"] if item["text"].strip()]
             name = page["img"]["fname"]
@@ -106,6 +106,8 @@ def main():
     parser.add_argument("dataset", choices=("en", "zh", "ja", "ko"))
     parser.add_argument("output", type=Path)
     parser.add_argument("--xfund", type=Path, help="directory with official XFUND v1.0 validation JSON and ZIP")
+    parser.add_argument("--xfund-phase", type=int, choices=(0, 1), default=1,
+                        help="select even or odd XFUND validation rows")
     parser.add_argument("--exclude-english", type=Path, help="first English manifest for source-disjoint confirmation")
     args = parser.parse_args()
     if args.dataset in ("zh", "ja") and args.xfund is None:
@@ -126,7 +128,7 @@ def main():
     elif args.dataset == "ko":
         pages = list(korean_pages(args.output))
     else:
-        pages = list(xfund_pages(args.output, args.xfund, args.dataset))
+        pages = list(xfund_pages(args.output, args.xfund, args.dataset, args.xfund_phase))
     if len({page["sha256"] for page in pages}) != len(pages):
         raise ValueError("duplicate image in evaluation")
     (args.output / "cases.json").write_text(

@@ -65,8 +65,9 @@ XFUND 的整页参考按标注字段顺序拼接，字段顺序可能与视觉�
 在干净工作区使用固定 MoonBit 工具链，按发行检查流程安装已固定的 npm 与 Python 依赖，验证至少一张真实推理图片和坏输入处理。检查流程构建完整 ONNX Runtime 发行包，包含项目和第三方许可及 SHA-256 清单。可单独利用原生和 Web 打包脚本把 [历史基准所述的精简运行时](README.md#linux-精简推理库) 和对应的 ORT 权重放入更小的归档。
 
 ```sh
+sudo apt-get install poppler-utils
 python -m pip install 'onnxruntime==1.30.0' 'onnx==1.23.2' 'Pillow==12.2.0' 'rapidfuzz==3.14.3'
-npm install --prefix .assets/ci --save-exact onnxruntime-web@1.30.0 playwright-core@1.65.1
+npm install --prefix .assets/ci --omit=optional --save-exact onnxruntime-web@1.30.0 playwright-core@1.65.1 pdfjs-dist@6.5.438
 node .assets/ci/node_modules/playwright-core/cli.js install chromium
 sh tools/check_release.sh .assets/ci
 

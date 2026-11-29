@@ -1,0 +1,70 @@
+# PDF、手写体和表格图片评测
+
+使用 MoonGlyph OCR 的 Linux 发行包、文档预设和随包的 PP-OCRv6 Tiny 权重。对照为 Ocrs 的 `548732120c391e9e48560aa73b670815a9064678` 提交及默认模型，以及 Tesseract 5.5.5 配合 `tessdata_fast` 英语权重。三套程序读取相同的 PNG。Tesseract 对已裁好的手写行使用单行模式 `--psm 7`，其余图片使用整页自动分割模式 `--psm 3`。本轮用来核对输入边界和转录质量，速度与内存数据见[发行验收](RELEASE.md)。 [Ocrs](https://github.com/robertknight/ocrs) · [Tesseract 模型](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+
+## PDF
+
+生成两份各两页的英文 PDF，一份保留可复制的文字层，一份只保存扫描图像。用 Poppler 的 `pdftotext` 核对两份文件的文字层，再分别用 120 和 240 DPI 渲染成 PNG，每个引擎共识别 8 张图。这组样本使用相同的干净排版，覆盖输入流程和两档分辨率。真实复杂版面的结果见[独立英文文档评测](RELEASE.md#独立英文文档)。
+
+| 输入 | MoonGlyph OCR | Ocrs | Tesseract |
+| --- | ---: | ---: | ---: |
+| 有文字层，转图后的字符编辑数 / 498 | 0 | 3 | 0 |
+| 纯图像，转图后的字符编辑数 / 498 | 0 | 3 | 0 |
+
+当前版本的 Linux CLI 支持直接输入这两类 PDF，并在 JSON 中按页返回 OCR 结果。MoonBit 浏览器组件的 `recognize_pdf` 接收 PDF 原始字节，并复用已加载的 OCR 模型。发行检查覆盖两页扫描件、损坏 PDF、页序、词框以及报错后继续处理 PNG。 [PDF 接入方式](../README.md#识别-pdf)
+
+需要自行控制分辨率或先提取文字层时，调用方可以渲染指定页面，再把每页图片交给 OCR。下面是手动渲染扫描页的示例。
+
+```sh
+mkdir -p pages
+pdftoppm -r 150 -png input.pdf pages/page
+for image in pages/page-*.png; do
+  ./moonglyph-ocr "$image" --json
+done
+```
+
+## 英文手写体
+
+从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
+
+| 引擎 | 字符编辑数 | 字符错误率 | 整行完全正确 |
+| --- | ---: | ---: | ---: |
+| MoonGlyph OCR | 264 | 19.69% | 0 / 24 |
+| Ocrs | 733 | 54.66% | 0 / 24 |
+| Tesseract | 557 | 41.54% | 0 / 24 |
+
+MoonGlyph OCR 在这组手写样本上读出了部分内容，所有行都需要核对。产品使用时，应把手写识别结果作为待确认文本。
+
+## 表格图片
+
+从 PubTabNet 派生评测集的固定归档顺序中各取前 6 张简单和复杂表格。样本共标注 717 个单元格，其中 6 张有合并单元格。按参考 HTML 中的单元格顺序拼接原文。除了字符错误率，也统计忽略顺序后匹配的词数占参考词数的比例。这个比例看的是文字保留程度，字符错误率还会受到行列读取顺序的影响。 [PubTabNet](https://github.com/ibm-aur-nlp/PubTabNet) · [表格样本固定修订](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)
+
+| 引擎 | 字符错误率 | 参考词保留率 | 空输出 |
+| --- | ---: | ---: | ---: |
+| MoonGlyph OCR | 31.38% | 81.16% | 0 / 12 |
+| Ocrs | 55.93% | 41.30% | 0 / 12 |
+| Tesseract，整页自动分割 | 81.83% | 4.23% | 4 / 12 |
+| Tesseract，稀疏文字模式 `--psm 11` | 60.95% | 9.22% | 3 / 12 |
+
+MoonGlyph OCR 在 12 张图上均返回了文字区域。当前输出包含行和词的位置、文本与置信度。测试同时检查了结构化表格字段，12 张图均没有返回。表格的行列归属、合并单元格和 HTML/CSV 重建需要结构识别步骤，因此本轮没有可计的结构分数。
+
+## 复跑
+
+准备 Poppler（`pdftoppm`、`pdftotext`）、Ghostscript（`ps2pdf`）、Pillow 和 RapidFuzz，以及三个可执行文件和对应权重。脚本自动生成 PDF、下载固定的 IAM 行图并保存每张图的识别结果和图像摘要。表格标注来自固定修订，脚本读取归档开头并选满两类各 6 张，因此可以只下载归档的前 4 MiB。
+
+```sh
+python -m pip install 'Pillow==12.3.0' 'rapidfuzz==3.14.3'
+output=.assets/document-eval
+mkdir -p "$output"
+dataset=https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/resolve/ebff1fc7377caa6002a7ea73987dc2452c72b8eb
+curl -fL "$dataset/data.jsonl" -o "$output/tables.jsonl"
+curl -fL --range 0-4194303 "$dataset/images.tar.gz" -o "$output/tables-prefix.tar.gz"
+
+python benchmarks/document_inputs.py "$output" \
+  --ocr /path/to/moonglyph-ocr --ocrs /path/to/ocrs \
+  --ocrs-det /path/to/ocrs-det.onnx --ocrs-rec /path/to/ocrs-rec.onnx \
+  --tesseract /path/to/tesseract --tessdata /path/to/tessdata_fast \
+  --tables-annotations "$output/tables.jsonl" --tables-images "$output/tables-prefix.tar.gz"
+```
+
+逐样本输出和汇总见评测目录中的 `results.json`。独立发行回归使用生成的多页纯图像 PDF 验证端到端识别。

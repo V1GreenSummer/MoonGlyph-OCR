@@ -1,0 +1,67 @@
+# 浏览器与票据实测
+
+评测面向两个实际任务。网页应用能否以可接受的等待时间处理扫描件，以及识别结果能否用于定位并核对票据金额。以下测试在 Linux x86-64 桌面上运行。
+
+## 扫描 PDF 与页面响应
+
+同一个 Chromium、同一份两页扫描 PDF 交替跑三轮。计时从已打开 OCR 引擎调用 PDF 入口开始，包含 PDF.js、逐页渲染、识别和生成用于高亮的预览。两版使用同一模型、WASM 运行时和文档预设。用浏览器 Long Tasks API 收集主线程任务，低于 50 毫秒的任务不在该 API 的统计范围内。
+
+| 指标，三轮中位数 | OCR 在页面线程 | OCR 在独立 Worker |
+| --- | ---: | ---: |
+| 第一页完成 | 734 ms | 653 ms |
+| 整份两页 PDF | 1,240 ms | 1,112 ms |
+| 单次运行的最长主线程任务 | 602 ms | 未观察到 ≥50 ms 的任务 |
+
+两版逐页文字一致。发行回归还检查桌面浏览器上的页码范围、取消后复用、PDF 页图词框以及坏文件报错。可以用同一脚本复测任意本地 PDF。可选的 Linux Chromium PSS 统计约每 100 毫秒采样一次所有 Chromium 进程。 [计时脚本](web_pdf_latency.mjs) · [浏览器回归](../tools/smoke_release.mjs)
+
+另将真实英文文档和中文表单各四页封装为八页扫描 PDF，交替各测两次，逐页文字仍一致。首次页结果从 5.20 秒变为 4.40 秒，整份从 29.50 秒变为 24.25 秒。最长主线程任务从 5.65 秒降至未观察到 ≥50 ms 的任务；Chromium 峰值 PSS 从 640 MiB 增至 710 MiB。该统计包含浏览器基础进程、PDF.js 和 OCR Worker。
+
+```sh
+node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
+  /path/to/previous-browser-example /path/to/current-browser-example sample.pdf 3
+```
+
+## 与 PaddleOCR.js 的同机对照
+
+使用同一版桌面 Chromium 和同一台 Intel Core Ultra 9 285K。两边都用单线程 WASM，在专用 Worker 中推理，经本地 HTTP 加载模型，不访问公网。样本为 ADIP-DocLayNet-English 的 12 页确认集和 XFUND 的 25 页中文表单。每个引擎跑两个新浏览器实例，轮换执行顺序。两边都使用 PP-OCRv6 Tiny 系列。MoonGlyph OCR 使用随包的 ORT 转换权重、ONNX Runtime Web 1.30.0 和文档预设。PaddleOCR.js 0.4.2 使用其官方 ONNX 归档和 ONNX Runtime Web 1.31.1，保留 SDK 默认检测参数。结果比较的是两套可部署配置。
+
+| 指标 | MoonGlyph OCR | PaddleOCR.js |
+| --- | ---: | ---: |
+| 英文整页字符错误率，12 页 | 15.43% | 34.40% |
+| 中文表单整页字符错误率，25 页 | 62.26% | 48.62% |
+| 启动和加载模型，两轮中位数 | 271 ms | 1,490 ms |
+| 从启动到识别第一张图片，两轮中位数 | 4.11 s | 6.11 s |
+| 热请求 P50 / P95，72 次 | 2.72 / 4.12 s | 3.46 / 5.01 s |
+
+字符错误率沿用发行评测的 Unicode 和空白归一化，中文表单同时受转录质量和字段输出顺序影响。首次识别包含第一张图片在本地的加载，热请求统计排除了每轮的第一张图片。完整浏览器归档约 11.82 MiB，包含 PDF.js、字体与解码资源。 [PaddleOCR.js Worker 文档](https://www.paddleocr.ai/latest/en/version3.x/inference_deployment/cross_platform/browser.html#worker-mode) · [样本与计分口径](RELEASE.md)
+
+```sh
+sh benchmarks/stage_paddle_browser.sh .assets/paddle-browser
+node benchmarks/paddle_browser.mjs /path/to/node_modules /path/to/chromium \
+  /path/to/extracted-moonglyph-web .assets/paddle-browser/site cases.json \
+  .assets/paddle-browser/results.json 2
+python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json
+```
+
+`cases.json` 由发行评测的英文确认集和 XFUND 中文清单合并。每条记录需有 `image`、`reference` 和 `language`，按英文 12 页、中文 25 页排列。固定权重见 [MoonGlyph OCR 权重清单](../licenses/models.txt) 和 [Paddle 官方归档地址](stage_paddle_browser.sh)。
+
+## 票据金额
+
+在 CORD v2 官方 test split 的 100 张整张票据上运行 Linux CLI。取总额、小计、税额、现金、找零和信用卡金额，每个参考字段以标注的末尾数字词为准。测试从整页 OCR 结果选择中心落在参考区域内的词框，按横坐标拼接。数字、标点和符号都参与完全匹配。该结果衡量已知位置的字段转录与定位。 [CORD 数据集](https://github.com/clovaai/cord)
+
+| 字段 | 完全匹配 | 找到词框 | 有词框与标注 IoU ≥0.5 |
+| --- | ---: | ---: | ---: |
+| 总额 | 66 / 92 | 91 / 92 | 79 / 92 |
+| 小计 | 55 / 66 | 64 / 66 | 64 / 66 |
+| 税额 | 34 / 42 | 42 / 42 | 41 / 42 |
+| 现金 | 56 / 65 | 65 / 65 | 62 / 65 |
+| 找零 | 33 / 53 | 50 / 53 | 50 / 53 |
+| 信用卡金额 | 14 / 16 | 15 / 16 | 15 / 16 |
+
+复跑时先用 `cord_crops.py --pages` 从 CORD v2 parquet 导出整页像素，再执行以下命令。
+
+```sh
+python benchmarks/cord_crops.py /path/to/test.parquet .assets/cord-pages --pages
+python benchmarks/receipt_fields.py /path/to/test.parquet .assets/cord-pages/pages \
+  /path/to/moonglyph-ocr .assets/receipt-field-results
+```
