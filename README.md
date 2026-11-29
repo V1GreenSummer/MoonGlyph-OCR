@@ -71,6 +71,8 @@ fn invoice_number(regions : Array[@browser.Region]) -> String? {
 }
 ```
 
+使用当前源码时，还可调用 `@browser.extract_invoice_total(regions)`，读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
+
 ### JavaScript
 
 ```js

@@ -1,0 +1,10 @@
+import {
+  "V1GreenSummer/moonglyph-ocr/browser",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"

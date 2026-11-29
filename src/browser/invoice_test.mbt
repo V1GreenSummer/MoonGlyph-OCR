@@ -17,9 +17,16 @@ test "invoice extraction accepts browser regions from one PDF page" {
         confidence: 0.99,
         words: [],
       },
+      {
+        text: "合计金额：¥123.45",
+        bounds: { left: 50, top: 90, right: 170, bottom: 110 },
+        confidence: 0.99,
+        words: [],
+      },
     ],
   }
   let fields = @browser.extract_invoice_identifiers(page.regions)
   assert_eq(fields.get(@invoice.InvoiceNumber), Some("00123456"))
   assert_eq(fields.get(@invoice.InvoiceCode), None)
+  assert_eq(@browser.extract_invoice_total(page.regions), Some("123.45"))
 }

@@ -4,15 +4,22 @@
 pub fn extract_invoice_identifiers(
   regions : Array[Region],
 ) -> Map[@invoice.Field, String] {
-  @invoice.extract(
-    regions.map(region => {
-      let bounds = region.bounds
-      {
-        text: region.text,
-        bounds: Some(
-          @ocr.Box::new(bounds.left, bounds.top, bounds.right, bounds.bottom),
-        ),
-      }
-    }),
-  )
+  @invoice.extract(invoice_lines(regions))
+}
+
+///|
+/// Extract a printed Chinese invoice total as a decimal string.
+pub fn extract_invoice_total(regions : Array[Region]) -> String? {
+  @invoice.extract_total(invoice_lines(regions))
+}
+
+///|
+fn invoice_lines(regions : Array[Region]) -> Array[@invoice.Line] {
+  regions.map(region => {
+    let bounds = region.bounds
+    {
+      text: region.text,
+      bounds: Some(@ocr.Box::new(bounds.left, bounds.top, bounds.right, bounds.bottom)),
+    }
+  })
 }

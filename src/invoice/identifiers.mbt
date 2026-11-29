@@ -142,7 +142,11 @@ fn next_label(text : StringView) -> (Int32, Int32, Field)? {
 }
 
 ///|
-fn nearest_value(lines : Array[Line], index : Int32, field : Field) -> String? {
+fn nearest_value(
+  lines : Array[Line],
+  index : Int32,
+  decode : (StringView) -> String?,
+) -> String? {
   guard lines[index].bounds is Some(box) else { return None }
   let height = box.bottom.to_double() - box.top.to_double()
   guard height > 0.0 else { return None }
@@ -160,7 +164,7 @@ fn nearest_value(lines : Array[Line], index : Int32, field : Field) -> String? {
       gap <= 8.0 * height &&
       other.right > box.right &&
       offset <= 0.7 * height.min(other_height) {
-      neighbors.push((gap, field.identifier(line.text[:])))
+      neighbors.push((gap, decode(line.text[:])))
       nearest_gap = nearest_gap.min(gap)
     }
   }
@@ -272,7 +276,7 @@ pub fn extract(lines : Array[Line]) -> Map[Field, String] {
           label is None &&
           cutoff == suffix.length() &&
           value.is_empty() {
-          nearest_value(lines, index, field)
+          nearest_value(lines, index, value => field.identifier(value))
         } else {
           field.identifier(value)
         }

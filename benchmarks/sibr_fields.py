@@ -1,7 +1,8 @@
-"""Evaluate Chinese identifier extraction on the SIBR medical-invoice split."""
+"""Evaluate Chinese invoice fields on the SIBR medical-invoice split."""
 
 import argparse
 from collections import Counter, defaultdict
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -27,19 +28,24 @@ LABELS = {
     "电子票据号码": "电子票据号码",
 }
 
+TOTAL_FIELD = "合计金额"
+TOTAL_LABELS = (
+    {"价税合计(小写)", "价税合计小写", "合计金额(小写)", "金额合计(小写)", "合计(小写)", "合计小写"},
+    {"价税合计", "合计金额", "金额合计", "费用合计", "收费总金额", "收款总金额", "总金额", "总合计"},
+    {"合计"},
+)
+
 
 def normalized(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
 
 
-def reference_fields(document):
+def linked_answers(document):
     entities = {entry["id"]: entry for entry in document["form"]}
-    references = defaultdict(set)
     for entity in entities.values():
-        field = LABELS.get(normalized(entity["text"]).rstrip(":"))
-        if field is None or entity["label"] != "question":
+        if entity["label"] != "question":
             continue
-        values = references[field]
+        values = set()
         for link in entity["linking"]:
             if link["type"] != "inter" or entity["id"] not in link["id"]:
                 continue
@@ -47,6 +53,14 @@ def reference_fields(document):
                 linked = entities.get(linked_id)
                 if linked is not None and linked["label"] == "answer":
                     values.add(normalized(linked["text"]))
+        yield normalized(entity["text"]).rstrip(":"), values
+
+
+def reference_fields(document):
+    references = defaultdict(set)
+    for label, values in linked_answers(document):
+        if label in LABELS:
+            references[LABELS[label]].update(values)
     # Masked, nonnumeric and conflicting answers have no single exact numeric reference.
     eligible = {}
     for field, values in references.items():
@@ -57,7 +71,27 @@ def reference_fields(document):
     return eligible, len(references) - len(eligible)
 
 
-def cases(dataset, split):
+def reference_total(document):
+    links = list(linked_answers(document))
+    for labels in TOTAL_LABELS:
+        matches = [values for label, values in links if label.removesuffix("(元)") in labels]
+        if not matches:
+            continue
+        answers = [value for values in matches for value in values]
+        amounts = set()
+        for answer in answers:
+            amount = answer.replace("¥", "").removesuffix("元").replace("−", "-")
+            if not re.fullmatch(r"-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?", amount):
+                return {}, 1
+            value = Decimal(amount.replace(",", ""))
+            amounts.add(format(value or Decimal(0), ".2f"))
+        if len(amounts) == 1 and all(matches):
+            return {TOTAL_FIELD: amounts.pop()}, 0
+        return {}, 1
+    return {}, 0
+
+
+def cases(dataset, split, read_reference=reference_fields):
     names = (dataset / f"{split}.txt").read_text(encoding="utf-8").splitlines()
     references = {}
     excluded = 0
@@ -66,7 +100,7 @@ def cases(dataset, split):
             member = Path(name.strip())
             if not member.name.startswith("med-"):
                 continue
-            references[member.stem], omissions = reference_fields(json.loads(archive.read(member.as_posix())))
+            references[member.stem], omissions = read_reference(json.loads(archive.read(member.as_posix())))
             excluded += omissions
     if not references:
         raise ValueError("No medical invoices in the requested SIBR split")
@@ -100,7 +134,7 @@ def run_ocr(ocr, recognizer, output, dataset, references):
     return time.monotonic() - started
 
 
-def score(references, records, predictions=None):
+def score(references, records, predictions=None, measure_presence=True):
     result = defaultdict(Counter)
     for name, expected in references.items():
         lines = records[name].get("regions", [])
@@ -109,8 +143,11 @@ def score(references, records, predictions=None):
         for field, value in expected.items():
             count = result[field]
             count["reference"] += 1
-            value_in_ocr = any(re.search(r"(?<![0-9])" + value + r"(?![0-9])", line) for line in text)
-            count["value_in_ocr"] += value_in_ocr
+            value_in_ocr = False
+            if measure_presence:
+                pattern = r"(?<![0-9])" + re.escape(value) + r"(?![0-9])"
+                value_in_ocr = any(re.search(pattern, line) for line in text)
+                count["value_in_ocr"] += value_in_ocr
             actual = fields.get(field)
             outcome = "missing" if actual is None else "exact" if actual == value else "incorrect"
             count[outcome] += 1
@@ -130,8 +167,12 @@ def main():
     parser.add_argument("--split", choices=("train", "test"), default="test")
     parser.add_argument("--fields-ndjson", type=Path,
                         help="score external {image, fields} records instead of the Python example")
+    parser.add_argument("--totals", action="store_true", help="score numeric invoice totals")
     args = parser.parse_args()
-    references, excluded = cases(args.dataset, args.split)
+    if args.totals and not args.fields_ndjson:
+        parser.error("--totals requires --fields-ndjson")
+    references, excluded = cases(args.dataset, args.split,
+                                 reference_total if args.totals else reference_fields)
     elapsed = None
     if args.ocr:
         args.output.mkdir(parents=True, exist_ok=True)
@@ -149,7 +190,11 @@ def main():
         predictions = {Path(row["image"]).stem: row["fields"] for row in rows_with_fields}
         if len(rows_with_fields) != len(references) or predictions.keys() != references.keys():
             raise ValueError("Field predictions do not match the requested SIBR split")
-    fields = score(references, records, predictions)
+        predictions = {
+            name: {field: value for field, value in fields.items() if (field == TOTAL_FIELD) == args.totals}
+            for name, fields in predictions.items()
+        }
+    fields = score(references, records, predictions, measure_presence=not args.totals)
     total = sum(fields.values(), Counter())
     print(json.dumps({
         "split": args.split, "images": len(references),

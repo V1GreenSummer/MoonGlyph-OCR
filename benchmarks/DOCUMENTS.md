@@ -366,3 +366,26 @@ python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --ocr ./moongly
 python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-small --ocr ./moonglyph-ocr \
   --recognizer-model ./PP-OCRv6_rec_small.onnx
 ```
+
+### 中文票据数字合计
+
+从当前源码构建时，MoonBit 网页应用可将图片识别结果或单页的 `page.regions` 交给 `@browser.extract_invoice_total`。已有 OCR 行坐标的应用也可直接调用 `@invoice.extract_total`。结果是保留两位小数的字符串，例如 `Some("1234.50")`，方便写入表单或存储到定点金额字段。优先读取带“小写”的合计标签，支持紧邻标签右侧的金额。同一优先级的候选值冲突时返回 `None`，应用可据此保留人工核对入口。
+
+用同一批 240 张医疗票据和相同的 `form` OCR 输出，按数据集的标签链接独立核对合计金额。68 张有唯一可评分的数字合计，20 张带合计标签但未能确定唯一数字参考值。逐条对比时将货币符号、千位分隔和小数位统一为两位小数。 [SIBR 数据集与标注](https://www.modelscope.cn/datasets/damo/SIBR)
+
+| 识别模型 | 完全匹配 | 漏提 | 错误值 | 未纳入评分的额外输出 |
+| --- | ---: | ---: | ---: | ---: |
+| PP-OCRv6 Tiny | 28 / 68 | 36 | 4 | 4 |
+| PP-OCRv6 Small | 32 / 68 | 33 | 3 | 5 |
+
+完成上节的 OCR 后，用独立 MoonBit JS 应用生成字段预测，再运行评分。
+
+```sh
+for model in tiny small; do
+  result="$PWD/.assets/sibr-$model"
+  (cd benchmarks/sibr-sdk && moon run --target js app "$result/ocr.ndjson") \
+    > "$result/sdk-fields.ndjson"
+  python3 benchmarks/sibr_fields.py .assets/sibr "$result" --totals \
+    --fields-ndjson "$result/sdk-fields.ndjson"
+done
+```

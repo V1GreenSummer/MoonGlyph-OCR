@@ -8,6 +8,8 @@ import {
 // Values
 pub fn extract(Array[Line]) -> Map[Field, String]
 
+pub fn extract_total(Array[Line]) -> String?
+
 // Errors
 
 // Types and methods
