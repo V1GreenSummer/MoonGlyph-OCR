@@ -90,7 +90,7 @@ export async function createOcr({
   detectorLimit = preset === "fast" ? 768 : 1792,
   tileSize = 0, anchorLayout = false, sessionOptions = {},
   allowedChars, beamSearch = false, sectionLayout = preset === "document",
-  rotation = 0, orientationModel, tableModel, words = false,
+  rotation = 0, orientationModel, tableModel, words = false, recoverEmpty = false,
   recognizerLimit = preset === "fast" ? 768 : 1280,
   stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
@@ -118,6 +118,7 @@ export async function createOcr({
   }
   if (typeof beamSearch !== "boolean") throw new TypeError("Beam search must be a boolean");
   if (typeof words !== "boolean") throw new TypeError("Words must be a boolean");
+  if (typeof recoverEmpty !== "boolean") throw new TypeError("recoverEmpty must be a boolean");
   if (![0, 90, 180, 270].includes(rotation)) {
     throw new RangeError("Page rotation must be 0, 90, 180, or 270");
   }
@@ -196,8 +197,8 @@ export async function createOcr({
     return 0;
   }
 
-  function detectMap(page, area, useMap) {
-    const input = core.detectorInput(page, area, detectorLimit, centeredDetector);
+  function detectMap(page, area, limit, useMap) {
+    const input = core.detectorInput(page, area, limit, centeredDetector);
     return runModel(runtime, det, input, ([batch, channels, height, width, ...extra], data) => {
       if (batch !== 1 || channels !== 1 || extra.length ||
           !Number.isInteger(width) || !Number.isInteger(height) ||
@@ -209,16 +210,16 @@ export async function createOcr({
     });
   }
 
-  function detect(page, area) {
-    return detectMap(page, area, (width, height, data) => core.detectorCrops(area, width, height, data));
+  function detect(page, area, limit) {
+    return detectMap(page, area, limit, (width, height, data) => core.detectorCrops(area, width, height, data));
   }
 
-  async function detectPage(page) {
-    const strips = stripHeight === 0 ? [] : core.pageStrips(page, stripHeight);
-    if (!strips.length) return detect(page, core.pageBounds(page));
+  async function detectPage(page, limit, stripSize) {
+    const strips = stripSize === 0 ? [] : core.pageStrips(page, stripSize);
+    if (!strips.length) return detect(page, core.pageBounds(page), limit);
     let mosaic;
     for (const strip of strips) {
-      await detectMap(page, core.tileBounds(strip), (width, height, data) => {
+      await detectMap(page, core.tileBounds(strip), limit, (width, height, data) => {
         mosaic ??= core.newDetectionMosaic(page, width);
         if (!core.addDetectionStrip(mosaic, strip, width, height, data)) {
           throw new Error("Inconsistent strip detector output");
@@ -226,6 +227,55 @@ export async function createOcr({
       });
     }
     return core.detectionMosaicCrops(mosaic);
+  }
+
+  const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
+
+  async function recognizePage(page, tableRequest, limit, stripSize, recovering = false) {
+    const crops = await detectPage(page, limit, stripSize);
+    const anchorCount = anchorLayout ? core.cropCount(crops) : -1;
+    for (const tile of core.pageTiles(page, tileSize)) {
+      core.mergeCrops(crops, tile, await detect(page, core.tileBounds(tile), limit));
+    }
+    const regions = [];
+    const slopes = [];
+    for (const crop of core.orderCrops(crops, anchorCount)) {
+      const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
+      const region = await runModel(runtime, rec, input,
+        ([batch, time, classes, ...extra], data) => {
+          if (batch !== 1 || extra.length || !Number.isInteger(time) ||
+              !Number.isInteger(classes) || time <= 0 || classes <= 0 ||
+              time * classes !== data.length) {
+            throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
+          }
+          const decoded = words || tableRequest
+            ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
+            : decoder === undefined
+            ? core.decodeRegion(crop, data, classes, labels)
+            : core.decodeRegionWith(crop, data, classes, decoder);
+          if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
+          return JSON.parse(decoded);
+        });
+      if (region && (!recovering || core.keepRecoveredRegion(region.text, region.confidence))) {
+        const bounds = core.textBounds?.(crop);
+        if (bounds) {
+          const [left, top, right, bottom] = bounds;
+          region.bounds = { left, top, right, bottom };
+        }
+        regions.push(region);
+        if (sectionLayout) slopes.push(core.baselineSlope?.(crop) ?? 0);
+      }
+    }
+    let ordered = regions;
+    if (preset === "form") {
+      ordered = core.rowOrder(regions.map(rectangle)).map(index => regions[index]);
+    } else if (sectionLayout) {
+      const boxes = regions.map(rectangle);
+      const texts = regions.map(({ text }) => text);
+      const order = core.sectionOrderWithSlope?.(boxes, texts, slopes) ?? core.sectionOrder(boxes, texts);
+      ordered = order.map((index) => regions[index]);
+    }
+    return ordered;
   }
 
   let pending = Promise.resolve();
@@ -239,49 +289,10 @@ export async function createOcr({
       const source = await preparePage();
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const page = correction === 0 ? source : core.rotatePage(source, correction);
-      const crops = await detectPage(page);
-      const anchorCount = anchorLayout ? core.cropCount(crops) : -1;
-      for (const tile of core.pageTiles(page, tileSize)) {
-        core.mergeCrops(crops, tile, await detect(page, core.tileBounds(tile)));
-      }
-      const regions = [];
-      const slopes = [];
-      for (const crop of core.orderCrops(crops, anchorCount)) {
-        const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
-        const region = await runModel(runtime, rec, input,
-          ([batch, time, classes, ...extra], data) => {
-            if (batch !== 1 || extra.length || !Number.isInteger(time) ||
-                !Number.isInteger(classes) || time <= 0 || classes <= 0 ||
-                time * classes !== data.length) {
-              throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
-            }
-            const decoded = words || tableRequest
-              ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
-              : decoder === undefined
-              ? core.decodeRegion(crop, data, classes, labels)
-              : core.decodeRegionWith(crop, data, classes, decoder);
-            if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
-            return JSON.parse(decoded);
-          });
-        if (region) {
-          const bounds = core.textBounds?.(crop);
-          if (bounds) {
-            const [left, top, right, bottom] = bounds;
-            region.bounds = { left, top, right, bottom };
-          }
-          regions.push(region);
-          if (sectionLayout) slopes.push(core.baselineSlope?.(crop) ?? 0);
-        }
-      }
-      const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
-      let ordered = regions;
-      if (preset === "form") {
-        ordered = core.rowOrder(regions.map(rectangle)).map(index => regions[index]);
-      } else if (sectionLayout) {
-        const boxes = regions.map(rectangle);
-        const texts = regions.map(({ text }) => text);
-        const order = core.sectionOrderWithSlope?.(boxes, texts, slopes) ?? core.sectionOrder(boxes, texts);
-        ordered = order.map((index) => regions[index]);
+      let ordered = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
+      if (recoverEmpty && ordered.length === 0) {
+        const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
+        if (limit !== undefined) ordered = await recognizePage(page, tableRequest, limit, strip, true);
       }
       if (correction !== 0) {
         const restore = (region) => {

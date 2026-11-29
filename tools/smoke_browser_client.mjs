@@ -16,6 +16,8 @@ const routes = new Map([
 ]);
 const tableModel = process.env.MOONBIT_OCR_TEST_TABLE_MODEL;
 const tableImage = process.env.MOONBIT_OCR_TEST_TABLE_IMAGE;
+const recoveryImage = process.env.MOONBIT_OCR_TEST_RECOVERY_IMAGE;
+if (recoveryImage) routes.set("/small-print.png", resolve(recoveryImage));
 if (tableModel && tableImage) {
   routes.set("/table-model.onnx", resolve(tableModel));
   routes.set("/table-sample.png", resolve(tableImage));
@@ -48,6 +50,27 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
   await page.getByRole("button", { name: "Recognize" }).click();
   await page.getByRole("status").getByText("Recognition complete.").waitFor();
   const fromFile = JSON.parse(await page.locator("pre").textContent());
+  if (recoveryImage) {
+    const recovery = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/ocr/browser.mjs");
+      const { openRecoveringOcr, readUrl, closeOcr } = await import("/client.mjs");
+      const baseline = await createBrowserOcr({ preset: "fast" });
+      let before;
+      try {
+        before = await baseline.recognize("/small-print.png");
+      } finally {
+        await baseline.close();
+      }
+      const retry = await openRecoveringOcr("/ocr/browser.mjs");
+      try {
+        return { before, after: JSON.parse(await readUrl(retry, "/small-print.png")) };
+      } finally {
+        await closeOcr(retry);
+      }
+    });
+    assert.deepEqual(recovery.before, []);
+    assert.ok(recovery.after.some(region => region.text === "Recovery check"));
+  }
   if (tableModel && tableImage) {
     const table = await page.evaluate(async () => {
       const { openTableOcr, readTable, closeOcr } = await import("/client.mjs");

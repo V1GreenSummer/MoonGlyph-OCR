@@ -179,6 +179,26 @@ pub fn page_bounds(page : @image.ImageData) -> @ocr.Box {
 }
 
 ///|
+#export_name("emptyDetectionRetry")
+pub fn empty_detection_retry(
+  page : @image.ImageData,
+  limit : Int32,
+  strip : Int32,
+  tile : Int32,
+) -> FixedArray[Int32] {
+  match @vision.empty_detection_retry(limit, strip, page.height, tile) {
+    Some((next_limit, next_strip)) => [next_limit, next_strip]
+    None => []
+  }
+}
+
+///|
+#export_name("keepRecoveredRegion")
+pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
+  @vision.keep_recovered_region(text, confidence)
+}
+
+///|
 #export_name("pageTiles")
 pub fn page_tiles(
   page : @image.ImageData,

@@ -48,6 +48,25 @@
 
 用 v0.1.1 复跑文档模式的七张空结果页，默认配置再次返回空结果。启用 `--orientation-model PP-LCNet_x1_0_doc_ori.onnx` 后，三张图输出了文字。三张的整页字符错误率分别为 74.56%、78.45% 和 58.79%，其余四张依然为空。单独设置 `MOONBIT_OCR_STRIP_HEIGHT=0` 使用整图检测，可在五张图上得到文字，其中最低字符错误率为 33.33%。这些数据用于定位失败原因，前表保留默认配置的全量成绩。可用同一批次清单筛出 `regions` 为空的图片，再用上述参数复跑。 [方向模型的获取方法](../tools/fetch_models.mbtx)
 
+### 空结果重试
+
+v0.3.0 提供可选的 `--recover-empty`。快速预设首轮为空时，用分条检测补扫小字。文档预设实际执行分条且首轮为空时，补一次整图检测。重试只保留置信度至少为 0.70 且至少含两个文字字符的结果。网页应用可设置 JavaScript 的 `recoverEmpty: true` 或 MoonBit `Engine::open` 的 `recover_empty=true`。
+
+用同一 HierText 清单中两种预设返回空结果的图片，分别在 Linux CLI 和 Chromium 复跑。空转录的字符错误率为 100%。这组记录衡量失败样本上恢复了多少文字。
+
+| 指标，两端计分一致 | `fast` 的空结果样本 | `document` 的空结果样本 |
+| --- | ---: | ---: |
+| 重试后返回文字的图片 | 24 / 38 | 2 / 7 |
+| 重试后字符错误率 | 83.67% | 99.17% |
+| 两端转录逐图一致 | 37 / 38 | 7 / 7 |
+
+另外对 20 张已有文字输出的 HierText 图片和 24 张无文字合成图，用开关前后两种方式复跑 Linux CLI。两批的逐图输出一致，合成图中已有的四张误报也保持一致。复跑时，从两种预设各自的基线日志筛出 `regions` 为空的图片路径。
+
+```sh
+"$NATIVE" --preset fast --recover-empty --words --batch fast-empty.json > recovery-fast.ndjson
+"$NATIVE" --preset document --recover-empty --words --batch document-empty.json > recovery-document.ndjson
+```
+
 历史 RDTAG 第二批的 99.72% 对 97.57% 只计双方正确定位加识别的 619 / 8,050 个词。23 / 30 页有可计词对，最大三页占约 62.1%。两批 RDTAG 的源书刊重叠，适合作为版面回归。 [词框与阅读顺序历史](README.md#rdtag-文档阅读顺序)
 
 ## 真实中日韩文档

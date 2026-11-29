@@ -42,7 +42,11 @@ pub fn detection_tiles(Int32, Int32, Int32) -> Array[DetectionTile]
 
 pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool) -> ModelInput
 
+pub fn empty_detection_retry(Int32, Int32, Int32, Int32) -> (Int32, Int32)?
+
 pub fn is_table_alphabet(Array[String]) -> Bool
+
+pub fn keep_recovered_region(String, Float) -> Bool
 
 pub let max_encoded_image_bytes : Int32
 

@@ -20,6 +20,7 @@ priv struct ModelOptions {
   orientation_path : String?
   table_path : String?
   pdf_raster_long_edge : Int32
+  recover_empty : Bool
 }
 
 ///|
@@ -76,7 +77,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -94,6 +95,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut orientation_path = None
   let mut table_path = None
   let mut pdf_raster_long_edge = None
+  let mut recover_empty = false
   let mut literal = false
   let mut index = 0
   while index < options.length() {
@@ -153,6 +155,10 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         }
         "--beam" => {
           beam_search = true
+          continue
+        }
+        "--recover-empty" => {
+          recover_empty = true
           continue
         }
         "--pdf-raster-long-edge" => {
@@ -254,6 +260,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     orientation_path,
     table_path,
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
+    recover_empty,
   }
 }
 
@@ -335,6 +342,7 @@ async fn run_model(
       words=options.words || options.table_path is Some(_),
       recognizer_limit?,
       strip_height?,
+      recover_empty=options.recover_empty,
     )
     defer (engine.close() catch { _ => () })
     stage("model load")

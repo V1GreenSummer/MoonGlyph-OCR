@@ -31,6 +31,7 @@ pub struct Engine {
   priv words : Bool
   priv recognizer_limit : Int32
   priv strip_height : Int32?
+  priv recover_empty : Bool
 }
 
 ///|
@@ -85,6 +86,7 @@ pub fn Engine::open(
   words~ : Bool = false,
   recognizer_limit~ : Int32 = @vision.default_recognizer_limit,
   strip_height? : Int32,
+  recover_empty~ : Bool = false,
 ) -> Engine raise {
   if threads < 1 {
     raise InvalidModel("threads must be at least one")
@@ -141,6 +143,7 @@ pub fn Engine::open(
     words,
     recognizer_limit,
     strip_height,
+    recover_empty,
   }
 }
 
@@ -319,8 +322,32 @@ fn Engine::recognize_page(
   tile_size : Int32?,
   stage : (String) -> Unit,
 ) -> Array[TextRegion] raise {
+  let regions = self.recognize_detection(
+    image, detector_limit, tile_size, self.strip_height, false, stage,
+  )
+  if self.recover_empty && regions.is_empty() &&
+    @vision.empty_detection_retry(
+      detector_limit, self.strip_height.unwrap_or(0), image.height, tile_size.unwrap_or(0),
+    ) is Some((limit, strip)) {
+    stage("empty detection retry")
+    self.recognize_detection(image, limit, None, if strip == 0 { None } else { Some(strip) }, true, stage)
+  } else {
+    regions
+  }
+}
+
+///|
+fn Engine::recognize_detection(
+  self : Engine,
+  image : @image.ImageData,
+  detector_limit : Int32,
+  tile_size : Int32?,
+  strip_height : Int32?,
+  recovering : Bool,
+  stage : (String) -> Unit,
+) -> Array[TextRegion] raise {
   let page = @ocr.Box::new(0, 0, image.width, image.height)
-  let crops = match self.strip_height {
+  let crops = match strip_height {
     Some(height) if height < image.height =>
       self.detect_strips(image, height, detector_limit, stage)
     _ => self.detect(image, page, detector_limit, stage)
@@ -346,7 +373,8 @@ fn Engine::recognize_page(
   let slopes = []
   for crop in ordered {
     let (text, confidence, words) = self.read_region(image, crop)
-    if text != "" && confidence >= 0.45F {
+    if text != "" && confidence >= 0.45F &&
+      (!recovering || @vision.keep_recovered_region(text, confidence)) {
       regions.push({ text, bounds: crop.text_bounds(), confidence, words, })
       if self.section_layout && !self.row_layout {
         slopes.push(crop.baseline_slope())

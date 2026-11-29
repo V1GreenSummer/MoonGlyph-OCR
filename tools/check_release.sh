@@ -78,6 +78,10 @@ image = Image.new("RGB", (700, 180), "white")
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 54)
 ImageDraw.Draw(image).text((38, 56), "Open text 2026", font=font, fill="black")
 image.save(output / "smoke.png")
+small_print = Image.new("RGB", (2600, 2200), "white")
+small_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
+ImageDraw.Draw(small_print).text((545, 851), "Recovery check", font=small_font, fill="black")
+small_print.save(output / "small-print.png")
 table = Image.new("RGB", (640, 360), "white")
 draw = ImageDraw.Draw(table)
 for x in (20, 320, 620):
@@ -100,6 +104,8 @@ with (output / "oversize.bin").open("wb") as f:
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
+"$native/moonglyph-ocr" "$output/small-print.png" --preset fast --json | grep -Fx '[]'
+"$native/moonglyph-ocr" "$output/small-print.png" --preset fast --recover-empty --json | grep -F 'Recovery check'
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
@@ -174,5 +180,6 @@ node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}"
   "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" "$output/image-only.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"
