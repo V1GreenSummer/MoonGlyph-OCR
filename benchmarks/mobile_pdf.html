@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonGlyph OCR PDF benchmark</title>
+<style>
+  body { max-width: 58rem; margin: 2rem auto; padding: 0 1rem; font: 1rem system-ui; }
+  input, button, textarea { font: inherit; }
+  label { display: block; margin: 0.75rem 0; }
+  textarea { display: block; box-sizing: border-box; width: 100%; height: 20em; }
+</style>
+<h1>MoonGlyph OCR PDF benchmark</h1>
+<form>
+  <label>Device and OS <input name="device" placeholder="Pixel 7, Android 16" required></label>
+  <label>Browser and version <input name="browser" required></label>
+  <label>Build tag or commit <input name="build" required></label>
+  <label>Scan PDF <input type="file" name="sample" accept=".pdf,application/pdf" required></label>
+  <button>Run once</button>
+  <button id="cancel" type="button" disabled>Cancel</button>
+</form>
+<p id="status" role="status"></p>
+<label>Run JSON <textarea readonly spellcheck="false"></textarea></label>
+<script type="module">
+  const form = document.querySelector("form");
+  const run = form.querySelector("button");
+  const cancel = document.querySelector("#cancel");
+  const status = document.querySelector("#status");
+  const output = document.querySelector("textarea");
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (document.hidden) return;
+    const fields = new FormData(form);
+    const sample = fields.get("sample");
+    const controller = new AbortController();
+    const invalidate = () => {
+      if (document.hidden) controller.abort("The page left the foreground.");
+    };
+    cancel.onclick = () => controller.abort("Cancelled.");
+    document.addEventListener("visibilitychange", invalidate);
+    run.disabled = true;
+    cancel.disabled = false;
+    status.textContent = "Loading OCR models…";
+    output.value = "";
+
+    const result = {
+      device: fields.get("device"),
+      browser: fields.get("browser"),
+      build: fields.get("build"),
+      user_agent: navigator.userAgent,
+      input_bytes: sample.size,
+      pages: [],
+    };
+    const round = Math.round;
+    const longTasks = [];
+    const supportsLongTasks = globalThis.PerformanceObserver?.supportedEntryTypes?.includes("longtask");
+    const collect = entries => longTasks.push(...entries.map(entry => entry.duration));
+    const observer = supportsLongTasks ? new PerformanceObserver(list => collect(list.getEntries())) : null;
+    let engine;
+    let frame;
+    try {
+      const loadStart = performance.now();
+      const { createBrowserOcr } = await import("./browser.mjs");
+      engine = await createBrowserOcr({ preset: "document", words: true });
+      result.setup_ms = round(performance.now() - loadStart);
+      controller.signal.throwIfAborted();
+      observer?.observe({ type: "longtask" });
+      status.textContent = "Recognizing PDF…";
+      const start = performance.now();
+      let previous = start;
+      let maxFrameGap = 0;
+      let frames = 0;
+      const observeFrame = now => {
+        maxFrameGap = Math.max(maxFrameGap, now - previous);
+        previous = now;
+        ++frames;
+        frame = requestAnimationFrame(observeFrame);
+      };
+      frame = requestAnimationFrame(observeFrame);
+      await engine.recognizePdf(sample, {
+        pdfModuleUrl: "./pdfjs/pdf.mjs",
+        pdfWorkerUrl: "./pdfjs/pdf.worker.mjs",
+        includePreview: true,
+        signal: controller.signal,
+        onPage(page, preview, total) {
+          result.pages.push({ page: page.page, elapsed_ms: round(performance.now() - start),
+            regions: page.regions.length, preview_bytes: preview.size });
+          status.textContent = `Recognized ${page.page} of ${total} pages…`;
+        },
+      });
+      const end = performance.now();
+      cancelAnimationFrame(frame);
+      // The final operation can finish before the browser draws another frame.
+      result.max_animation_frame_gap_ms = round(Math.max(maxFrameGap, end - previous));
+      result.animation_frames = frames;
+      result.total_ms = round(end - start);
+      result.first_page_ms = result.pages[0]?.elapsed_ms ?? null;
+      await new Promise(done => setTimeout(done, 50));
+      controller.signal.throwIfAborted();
+      if (observer) collect(observer.takeRecords());
+      result.long_tasks = observer ? { count: longTasks.length,
+        max_ms: longTasks.length ? round(Math.max(...longTasks)) : null } : null;
+      status.textContent = "Complete.";
+    } catch (error) {
+      result.error = String(controller.signal.aborted ? controller.signal.reason : error);
+      status.textContent = result.error;
+    } finally {
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+      try {
+        await engine?.close();
+      } catch (error) {
+        result.cleanup_error = String(error);
+        status.textContent = result.cleanup_error;
+      }
+      output.value = JSON.stringify(result, null, 2);
+      document.removeEventListener("visibilitychange", invalidate);
+      cancel.onclick = null;
+      cancel.disabled = true;
+      run.disabled = false;
+    }
+  });
+</script>

@@ -23,6 +23,12 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
   /path/to/previous-browser-example /path/to/current-browser-example sample.pdf 3
 ```
 
+### 物理设备复测
+
+将 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取，导出的 JSON 只含设备、构建、页数、预览大小和时间等指标。
+
+同一设备和浏览器用同一份扫描 PDF 测三轮，每轮保持页面在前台，记录首轮的模型初始化用时，同时用三轮中位数汇总首页和整份 PDF 用时。比较两个构建时交替执行并记录构建标识，按相同缓存工况分组。`long_tasks: null` 表示浏览器未提供该指标；`max_animation_frame_gap_ms` 可以在 Safari 上记录，用于查看识别期间动画帧的最大间隔。这个测试包含预览图生成，页面只显示进度和测量结果。
+
 ## 与 PaddleOCR.js 的同机对照
 
 使用同一版桌面 Chromium 和同一台 Intel Core Ultra 9 285K。两边都用单线程 WASM，在专用 Worker 中推理，经本地 HTTP 加载模型，不访问公网。样本为 ADIP-DocLayNet-English 的 12 页确认集和 XFUND 的 25 页中文表单。每个引擎跑两个新浏览器实例，轮换执行顺序。两边都使用 PP-OCRv6 Tiny 系列。MoonGlyph OCR 使用随包的 ORT 转换权重、ONNX Runtime Web 1.30.0 和文档预设。PaddleOCR.js 0.4.2 使用其官方 ONNX 归档和 ONNX Runtime Web 1.31.1，保留 SDK 默认检测参数。结果比较的是两套可部署配置。
@@ -41,7 +47,7 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 
 用标注框单独比较其中 834 个中文答案字段。按识别行中心归入标注框后，MoonGlyph OCR 和 PaddleOCR.js 的字段字符错误率分别为 11.86% 和 10.76%，完全正确的字段数分别为 610 和 627。此项计分使用已知字段位置。
 
-MoonGlyph OCR 的 `form` 预设将对齐字段按行输出。固化行序后，在 XFUND 中文验证集其余 25 页上对比原有 `document` 预设。两边识别同一批文件，整页字符错误率从 **47.47%** 降到 **39.37%**。两种预设各有一张渐进 JPEG 解码报错，已计为全页错误。可以用 `independent_pages.py zh ... --xfund-phase 0` 生成该确认集。
+MoonGlyph OCR 的 `form` 预设将对齐字段按行输出。固化行序后，在 XFUND 中文验证集其余 25 页上对比原有 `document` 预设。两边识别同一批文件，整页字符错误率从 **47.47%** 降到 **39.37%**。两种预设各有一张渐进 JPEG 解码报错，已计为全页错误。独立检查时 Poppler 报告该文件的 JPEG 数据段提前结束。后续浏览器构建通过系统解码器对这类尺寸合规的输入做容错，历史计分继续使用原始结果。可以用 `independent_pages.py zh ... --xfund-phase 0` 生成该确认集。
 
 ```sh
 sh benchmarks/stage_paddle_browser.sh .assets/paddle-browser
