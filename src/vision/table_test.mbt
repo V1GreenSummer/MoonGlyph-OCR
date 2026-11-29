@@ -105,3 +105,45 @@ test "table coordinates use either both image axes or the padded long edge" {
   assert_eq((b.left, b.top, b.right, b.bottom), (60, 10, 180, 30))
   assert_eq((c.left, c.top, c.right, c.bottom), (20, 30, 60, 90))
 }
+
+///|
+test "table decoding uses a credible row span within the final row count" {
+  let labels = [
+    "<tr>", "</tr>", "<td", ">", "</td>", " rowspan=\"2\"", " rowspan=\"3\"", "<td></td>",
+  ]
+  let tokens = [1, 3, 7, 4, 5, 8, 2, 1, 8, 2, 9]
+  let scores = Array::make(tokens.length() * 10, 0.0F)
+  for step, token in tokens {
+    scores[step * 10 + token] = 1.0F
+  }
+  scores[27] = 0.75F
+  scores[26] = 0.20F
+  let coordinates = Array::make(tokens.length() * 8, 0.0F)
+  let table = @vision.decode_table(
+    scores[:],
+    coordinates[:],
+    labels,
+    width=80,
+    height=80,
+  )
+  assert_eq((table.rows, table.columns), (2, 2))
+  assert_eq(table.cells[0].rowspan, 2)
+  assert_eq(table.cells[2].column, 1)
+
+  scores[26] = 0.03F
+  let rejected = try {
+    ignore(
+      @vision.decode_table(
+        scores[:],
+        coordinates[:],
+        labels,
+        width=80,
+        height=80,
+      ),
+    )
+    false
+  } catch {
+    @vision.InvalidTable(message) => message == "cell spans beyond the last row"
+  }
+  assert_true(rejected)
+}

@@ -257,18 +257,16 @@ python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
 
 ### 官方 SLANet 权重
 
-源码构建可加载 PaddlePaddle 发布的 SLANet 和 SLANet Plus ONNX 权重。转换工具校验固定修订，写入表格词表和坐标约定。SLANet 单元格坐标按原图宽高分别缩放，SLANet Plus 按填充后的方形输入还原。Linux CLI 和网页 SDK 共用同一套解码规则。 [PaddleX 坐标还原](https://github.com/PaddlePaddle/PaddleX/blob/release/3.7/paddlex/inference/models/table_structure_recognition/processors.py#L236) · [官方 SLANet](https://huggingface.co/PaddlePaddle/SLANet_onnx) · [官方 SLANet Plus](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx)
+从 v0.6.0 起可加载 PaddlePaddle 发布的 SLANet 和 SLANet Plus ONNX 权重。转换工具校验固定修订，写入表格词表和坐标约定。SLANet 单元格坐标按原图宽高分别缩放，SLANet Plus 按填充后的方形输入还原。Linux CLI 和网页 SDK 共用同一套解码规则。 [PaddleX 坐标还原](https://github.com/PaddlePaddle/PaddleX/blob/release/3.7/paddlex/inference/models/table_structure_recognition/processors.py#L236) · [官方 SLANet](https://huggingface.co/PaddlePaddle/SLANet_onnx) · [官方 SLANet Plus](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx)
 
 在上一节的同一组 40 张确认图上，两种模型共用 PP-OCRv6 Tiny 识别文字。官方 SLANet Plus 与 v0.5.0 随发行包提供的 Plus 模型逐表输出一致。
 
 | 指标 | 官方 SLANet | 官方 SLANet Plus |
 | --- | ---: | ---: |
 | 简单表格整张结构正确 | 20 / 20 | 20 / 20 |
-| 复杂表格整张结构正确 | 9 / 20 | 11 / 20 |
-| 复杂表格合并单元格位置与跨度正确 | 61 / 95 | 62 / 95 |
-| 复杂表格非空单元格文字完全正确 | 972 / 1,515 | 1,015 / 1,515 |
-
-其中一张复杂表格的 SLANet 预测未通过结构校验，仍计入分母。这批样本上，Plus 保留了更多正确的复杂表格结构和文字。
+| 复杂表格整张结构正确 | 10 / 20 | 11 / 20 |
+| 复杂表格合并单元格位置与跨度正确 | 62 / 95 | 62 / 95 |
+| 复杂表格非空单元格文字完全正确 | 1,000 / 1,515 | 1,015 / 1,515 |
 
 ```sh
 curl -fL https://huggingface.co/PaddlePaddle/SLANet_onnx/resolve/94c4873d01ee3409d47801c8eef299aee9831b71/inference.onnx -o slanet.onnx
@@ -277,7 +275,13 @@ python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
   slanet-portable.onnx .assets/slanet-confirmation --skip-per-kind 26 --per-kind 20
 ```
 
-`NATIVE` 指向包含本节模型支持的 CLI。若要复跑官方 Plus，下载其固定修订 `7dbe640e127602bf506815e822c09758de73c482` 的 `inference.onnx`，再用同一转换工具处理。
+`NATIVE` 指向 v0.6.0 或更新的 CLI。若要复跑官方 Plus，下载其固定修订 `7dbe640e127602bf506815e822c09758de73c482` 的 `inference.onnx`，再用同一转换工具处理。
+
+### 跨行范围修正
+
+解码器会先从结构标记确定表格行数。跨行范围超出表尾时，从模型在该位置给出的候选中选择仍在表内且得分最高的跨度。候选得分须达到 0.10 和原选项得分的八分之一中的较高值。候选不足时返回结构错误。
+
+同组 40 张确认图中，SLANet 修复了唯一一张结构解码失败的表，跨行范围从模型首选的四行改用模型候选的三行，与参考标注一致。整张结构正确数从 9/20 增至 10/20，复杂表格文字完全正确数从 972 增至 1,000。SLANet 其余 39 张和 Plus 全部 40 张的输出逐张一致。另外取随后 20 张简单表格和 20 张复杂表格复核 SLANet，将复跑命令的 `--skip-per-kind` 改成 46，修正前后的输出逐张一致。
 
 ## 复跑
 

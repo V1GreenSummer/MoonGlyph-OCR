@@ -136,6 +136,41 @@ fn span_value(token : String, start : Int32) -> Int32 raise TableDecodeError {
 }
 
 ///|
+fn bounded_rowspan(
+  alphabet : Array[String],
+  scores : ArrayView[Float],
+  chosen : Int32,
+  available : Int32,
+) -> Int32 raise TableDecodeError {
+  let span = span_value(alphabet[chosen - 1], 10)
+  if span <= available {
+    return span
+  }
+  // Reuse a supported alternative from this token position. Avoid inferring
+  // an extra row or clamping to a span the model gave little support.
+  let minimum = (scores[chosen] / 8.0F).max(0.10F)
+  let mut alternative = None
+  let mut best_score = 0.0F
+  for index, token in alphabet {
+    let confidence = scores[index + 1]
+    if confidence >= minimum &&
+      confidence > best_score &&
+      token.has_prefix(" rowspan=\"") &&
+      token.has_suffix("\"") {
+      let candidate = span_value(token, 10) catch { _ => continue }
+      if candidate <= available {
+        alternative = Some(candidate)
+        best_score = confidence
+      }
+    }
+  }
+  guard alternative is Some(span) else {
+    raise InvalidTable("cell spans beyond the last row")
+  }
+  span
+}
+
+///|
 /// Decode SLANet structure tokens without rendering model text as HTML.
 /// Geometry uses half-open bounds and logical grid indices are zero-based.
 /// Enable image_coordinates for models normalized by original width and height.
@@ -157,6 +192,27 @@ pub fn decode_table(
     height > 0 else {
     raise InvalidTable("invalid table predictions")
   }
+  let tokens : Array[Int32] = []
+  let mut row_count = 0
+  let mut ended = false
+  for step in 0..<steps {
+    let base = step * classes
+    let mut best = 0
+    for index in 1..<classes {
+      if probabilities[base + index] > probabilities[base + best] {
+        best = index
+      }
+    }
+    if best == classes - 1 {
+      ended = true
+      break
+    }
+    tokens.push(best)
+    if best > 0 && alphabet[best - 1] == "<tr>" {
+      row_count += 1
+    }
+  }
+  guard ended else { raise InvalidTable("incomplete table structure") }
   let cells : Array[TableCell] = []
   let occupied_until : Array[Int32] = []
   let mut row = -1
@@ -164,7 +220,6 @@ pub fn decode_table(
   let mut in_row = false
   let mut header = false
   let mut pending : (TableCell, Bool)? = None
-  let mut ended = false
   fn append(cell : TableCell) -> Unit {
     // Find the first contiguous range available in this row.
     let mut offset = 0
@@ -185,20 +240,9 @@ pub fn decode_table(
     cells.push({ ..cell, column, })
     column += cell.colspan
   }
-  for step in 0..<steps {
-    let base = step * classes
-    let mut best = 0
-    for index in 1..<classes {
-      if probabilities[base + index] > probabilities[base + best] {
-        best = index
-      }
-    }
+  for step, best in tokens {
     if best == 0 {
       continue
-    }
-    if best == classes - 1 {
-      ended = true
-      break
     }
     let token = alphabet[best - 1]
     match token {
@@ -239,7 +283,14 @@ pub fn decode_table(
       }
       _ if pending is Some((cell, false)) && token.has_suffix("\"") =>
         if token.has_prefix(" rowspan=\"") && cell.rowspan == 1 {
-          pending = Some(({ ..cell, rowspan: span_value(token, 10), }, false))
+          let base = step * classes
+          let rowspan = bounded_rowspan(
+            alphabet,
+            probabilities[base:base + classes],
+            best,
+            row_count - row,
+          )
+          pending = Some(({ ..cell, rowspan, }, false))
         } else if token.has_prefix(" colspan=\"") && cell.colspan == 1 {
           pending = Some(({ ..cell, colspan: span_value(token, 10), }, false))
         } else {
@@ -248,11 +299,8 @@ pub fn decode_table(
       _ => raise InvalidTable("invalid table structure token sequence")
     }
   }
-  guard ended && !in_row && pending is None && !cells.is_empty() else {
+  guard !in_row && pending is None && !cells.is_empty() else {
     raise InvalidTable("incomplete table structure")
-  }
-  if cells.any(cell => cell.row + cell.rowspan > row + 1) {
-    raise InvalidTable("cell spans beyond the last row")
   }
   { rows: row + 1, columns: occupied_until.length(), cells, }
 }
