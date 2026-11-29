@@ -24,17 +24,28 @@ def summarize(result):
         if not trials or any(len(trial["rows"]) != len(cases) for trial in trials):
             raise ValueError(f"Malformed browser log for {engine}")
         groups = {}
+        page_cer = {}
         for case, row in zip(cases, trials[0]["rows"], strict=True):
             expected = normalize(case["reference"])
+            if not expected:
+                raise ValueError(f"Missing reference for {case['image']}")
             actual = normalize(" ".join(region["text"] for region in row["regions"]))
+            edits = Levenshtein.distance(expected, actual)
             groups.setdefault(case["language"], Counter()).update(
-                images=1, characters=len(expected), edits=Levenshtein.distance(expected, actual),
+                images=1, characters=len(expected), edits=edits,
                 empty=not actual,
             )
+            page_cer.setdefault(case["language"], []).append(edits / len(expected))
         warm = [row["duration_ms"] for trial in trials for row in trial["rows"][1:]]
+        memory = [trial["memory"] for trial in trials if "memory" in trial]
         reports[engine] = {
             "languages": {
-                language: {**values, "cer": values["edits"] / values["characters"]}
+                language: {
+                    **values,
+                    "cer": values["edits"] / values["characters"],
+                    "page_cer_p50": median(page_cer[language]),
+                    "page_cer_p95": percentile(page_cer[language], 0.95),
+                }
                 for language, values in groups.items()
             },
             "init_ms": median(trial["startup_ms"] for trial in trials),
@@ -42,7 +53,22 @@ def summarize(result):
             "warm_p50_ms": median(warm) if warm else None,
             "warm_p95_ms": percentile(warm, 0.95),
         }
+        if memory:
+            reports[engine]["memory"] = memory
     return reports
+
+
+def intersection_over_union(expected, boxes):
+    if not boxes:
+        return 0.0
+    left, top, right, bottom = expected
+    a = min(box["left"] for box in boxes)
+    b = min(box["top"] for box in boxes)
+    c = max(box["right"] for box in boxes)
+    d = max(box["bottom"] for box in boxes)
+    intersection = max(0, min(right, c) - max(left, a)) * max(0, min(bottom, d) - max(top, b))
+    union = (right - left) * (bottom - top) + (c - a) * (d - b) - intersection
+    return intersection / union if union > 0 else 0.0
 
 
 def score_answer_fields(result, manifest):
@@ -67,9 +93,13 @@ def score_answer_fields(result, manifest):
                     x = (bounds["left"] + bounds["right"]) / 2
                     y = (bounds["top"] + bounds["bottom"]) / 2
                     if left <= x <= right and top <= y <= bottom:
-                        matches.append((y, x, region["text"]))
-                actual = normalize(" ".join(text for _, _, text in sorted(matches)))
+                        matches.append((y, x, region["text"], bounds))
+                matches.sort(key=lambda match: match[:3])
+                actual = normalize(" ".join(text for _, _, text, _ in matches))
+                iou = intersection_over_union(label["box"], [box for _, _, _, box in matches])
                 counts.update(fields=1, located=bool(actual), exact=expected == actual,
+                              field_box_iou_50=iou >= 0.5,
+                              exact_and_field_box_iou_50=expected == actual and iou >= 0.5,
                               characters=len(expected), edits=Levenshtein.distance(expected, actual))
         report[engine] = counts
     return report

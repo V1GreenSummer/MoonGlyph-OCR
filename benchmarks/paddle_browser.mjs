@@ -1,7 +1,7 @@
 // Compare deployed OCR workers using identical local images and fresh browser instances.
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { withBrowser } from "./web_host.mjs";
+import { measureBrowserPss, withBrowser } from "./web_host.mjs";
 
 const [, , modules, browser, moonSite, paddleSite, manifest, output, repetitions = "1"] = process.argv;
 const repeats = Number(repetitions);
@@ -34,7 +34,7 @@ async function trial(engine) {
       external.push(url);
       return route.abort();
     });
-    const trial = await page.evaluate(async ({ engine, paths }) => {
+    const measure = () => page.evaluate(async ({ engine, paths }) => {
       const start = performance.now();
       let run;
       let close;
@@ -77,8 +77,10 @@ async function trial(engine) {
       }
       return { startup_ms, rows };
     }, { engine, paths: [...sources.keys()] });
+    const { records, memory } = process.env.MOONBIT_OCR_WEB_MEASURE_PSS === "1" ?
+      await measureBrowserPss(page, measure) : { records: await measure() };
     if (external.length) throw new Error("Unexpected external requests: " + external.join(", "));
-    return { ...trial, assets: loadedAssets };
+    return { ...records, assets: loadedAssets, memory };
   }, (path, length) => {
     if (!sources.has(path)) loadedAssets[path] = length;
   });

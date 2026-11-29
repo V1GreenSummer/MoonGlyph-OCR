@@ -36,16 +36,32 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 | 指标 | MoonGlyph OCR | PaddleOCR.js |
 | --- | ---: | ---: |
 | 英文整页字符错误率，12 页 | 15.43% | 34.40% |
+| 英文单页字符错误率 P50 / P95 | 7.56% / 85.04% | 5.83% / 120.84% |
 | 中文表单整页字符错误率，25 页 | 62.26% | 48.62% |
+| 中文表单单页字符错误率 P50 / P95 | 66.75% / 92.52% | 41.91% / 91.33% |
 | 启动和加载模型，两轮中位数 | 271 ms | 1,490 ms |
 | 从启动到识别第一张图片，两轮中位数 | 4.11 s | 6.11 s |
 | 热请求 P50 / P95，72 次 | 2.72 / 4.12 s | 3.46 / 5.01 s |
 
-字符错误率沿用发行评测的 Unicode 和空白归一化，中文表单同时受转录质量和字段输出顺序影响。首次识别包含第一张图片在本地的加载，热请求统计排除了每轮的第一张图片。完整浏览器归档约 11.82 MiB，包含 PDF.js、字体与解码资源。 [PaddleOCR.js Worker 文档](https://www.paddleocr.ai/latest/en/version3.x/inference_deployment/cross_platform/browser.html#worker-mode) · [样本与计分口径](RELEASE.md)
+字符错误率沿用发行评测的 Unicode 和空白归一化，中文表单同时受转录质量和字段输出顺序影响。单页 P95 取最近秩，英文每组 12 页时对应最差一页。插入字符较多时，错误率可以超过 100%。两边在 37 张图上都有非空结果。首次识别包含第一张图片在本地的加载，热请求统计排除了每轮的第一张图片。完整浏览器归档约 11.82 MiB，包含 PDF.js、字体与解码资源。 [PaddleOCR.js Worker 文档](https://www.paddleocr.ai/latest/en/version3.x/inference_deployment/cross_platform/browser.html#worker-mode) · [样本与计分口径](RELEASE.md)
 
 另用一张英文图和一张中文图核对资源下载。按本地服务器实际提供的不同 OCR 资产统计，MoonGlyph OCR 加载 20.78 MiB，PaddleOCR.js 加载 55.44 MiB。该口径不含输入图片、PDF.js 或 HTTP 压缩，适用于此处两份具体部署构建。
 
-用标注框单独比较其中 834 个中文答案字段。按识别行中心归入标注框后，MoonGlyph OCR 和 PaddleOCR.js 的字段字符错误率分别为 11.86% 和 10.76%，完全正确的字段数分别为 610 和 627。此项计分使用已知字段位置。
+用 v0.1.1 发行包在同一台 Linux 桌面重跑两轮 37 页对照。每轮使用新的 Chromium，约每 100 毫秒从 `/proc` 采集所有 Chromium 进程的 PSS，保留引擎启动前的基线以及识别期间的峰值。下表包含浏览器进程、渲染器、OCR Worker、运行时、模型和逐页收集的输出。两轮的识别计分与上表一致。
+
+| Chromium 内存，两轮中位数 | MoonGlyph OCR | PaddleOCR.js |
+| --- | ---: | ---: |
+| 全浏览器峰值 PSS | 1,483 MiB | 1,775 MiB |
+| 基线到峰值的增量 | 1,347 MiB | 1,637 MiB |
+
+用标注框单独比较其中 834 个中文答案字段。将中心落在标注框内的识别行归入字段，对每个字段取这些行的外接矩形，再计算与标注的交并比。两边都以识别行边框为共同计分单位。此项计分使用已知字段位置。
+
+| XFUND 答案字段，834 个 | MoonGlyph OCR | PaddleOCR.js |
+| --- | ---: | ---: |
+| 字段字符错误率 | 11.86% | 10.76% |
+| 文字完全正确 | 610 | 627 |
+| 位置交并比 ≥ 0.5 | 758 | 744 |
+| 文字完全正确且位置交并比 ≥ 0.5 | 599 | 601 |
 
 MoonGlyph OCR 的 `form` 预设将对齐字段按行输出。固化行序后，在 XFUND 中文验证集其余 25 页上对比原有 `document` 预设。原构建两种预设均有一张渐进 JPEG 解码报错，该页按全页错误计入后，`document` 和 `form` 的整页字符错误率分别为 **47.47%** 和 **39.37%**。Poppler 独立检查时报告该文件的 JPEG 数据段提前结束。v0.1.1 在浏览器上尝试通过系统解码器恢复这类尺寸合规的输入。同一组 25 页在 Chromium 上全部完成，`document` 和 `form` 的整页字符错误率分别为 **45.69%** 和 **37.26%**，共计 19,614 个参考字符。用 `independent_pages.py zh ... --xfund-phase 0` 可生成该确认集。
 
@@ -56,6 +72,8 @@ node benchmarks/paddle_browser.mjs /path/to/node_modules /path/to/chromium \
   .assets/paddle-browser/results.json 2
 python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json --fields cases.json
 ```
+
+在前述 Node 命令前设置 `MOONBIT_OCR_WEB_MEASURE_PSS=1` 可启用 Linux Chromium 内存采样。结果包含各轮的基线、峰值、采样间隔和样本数。
 
 `cases.json` 由发行评测的英文确认集和 XFUND 中文清单合并。每条记录需有 `image`、`reference` 和 `language`，按英文 12 页、中文 25 页排列。`--fields` 还使用 XFUND 清单中的 `labels`。固定权重见 [MoonGlyph OCR 权重清单](../licenses/models.txt) 和 [Paddle 官方归档地址](stage_paddle_browser.sh)。
 
