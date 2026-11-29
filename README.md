@@ -39,7 +39,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 用 `--pdf-raster-long-edge 1600` 可调整 PDF 的渲染尺寸，在处理开销与细节之间取舍。 [分辨率实测](benchmarks/DOCUMENTS.md#长边分辨率与处理开销)
 
-从源码构建时可用 `--prefer-pdf-text-layer --words` 优先读取 PDF 自带文字和词框。含图片的页面继续走 OCR。 [具体条件与混合 PDF 评测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+从 v0.8.0 起，可用 `--prefer-pdf-text-layer --words` 优先读取 PDF 自带文字和词框。含图片的页面继续走 OCR。 [具体条件与混合 PDF 评测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
 
 ### 识别表格
 
@@ -53,7 +53,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.7.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.7.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.8.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.8.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
@@ -93,7 +93,7 @@ await engine.close();
 
 识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。 [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
 
-在源码构建中，给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。 [使用条件与混合 PDF 实测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。 [使用条件与混合 PDF 实测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
 
 ## 源码构建
 

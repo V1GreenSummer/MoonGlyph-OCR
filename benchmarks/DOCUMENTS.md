@@ -27,15 +27,32 @@ done
 
 #### Linux 命令行
 
-使用当前源码构建时，可添加 `--prefer-pdf-text-layer`，并可同时传入 `--words` 获取词框。在同一份 PDF 中，CLI 用 Poppler 的 `pdfimages` 检查有图像的页面，用 `pdftotext` 读取其余页面的文字与位置。文字层成功读取的行和词使用固定置信度 `1`，坐标换算成与普通 OCR 相同的页面像素尺寸，包含 PDF 页面自带的旋转。含图像、提取失败或没有可用文字的页面会使用 OCR。处理描成矢量轮廓的文字时使用默认 OCR。该选项适用于单文件、标准输入和 `--batch`，同时接受 `--pdf-raster-long-edge`。 [Poppler 的 TSV 坐标格式](https://manpages.debian.org/trixie/poppler-utils/pdftotext.1.en.html)
+从 v0.8.0 起，可添加 `--prefer-pdf-text-layer`，并可同时传入 `--words` 获取词框。在同一份 PDF 中，CLI 用 Poppler 的 `pdfimages` 检查有图像的页面，用 `pdftotext` 读取其余页面的文字与位置。文字层成功读取的行和词使用固定置信度 `1`，坐标换算成与普通 OCR 相同的页面像素尺寸，包含 PDF 页面自带的旋转。含图像、提取失败或没有可用文字的页面会使用 OCR。处理描成矢量轮廓的文字时使用默认 OCR。该选项适用于单文件、标准输入和 `--batch`，同时接受 `--pdf-raster-long-edge`。 [Poppler 的 TSV 坐标格式](https://manpages.debian.org/trixie/poppler-utils/pdftotext.1.en.html)
 
 ```sh
 ./moonglyph-ocr --prefer-pdf-text-layer --words --pdf-raster-long-edge 1600 document.pdf
 ```
 
+在同一台 Linux 主机固定到一个逻辑核，各运行五次并交替顺序。从启动 CLI 到收到完整 JSON 计时，使用文档预设、1,600 像素长边和词框输出。
+
+| 样本与页数 | 逐页 OCR 中位耗时 | 优先文字层中位耗时 | 结果完全一致的页数 |
+| --- | ---: | ---: | ---: |
+| 发布回归生成的 3 页混合 PDF | 0.905 秒 | 0.654 秒 | 2 / 3 |
+| Shared MIME-info 规范前 6 页 | 6.555 秒 | 0.113 秒 | 0 / 6 |
+| 下节的 8 页真实扫描 PDF | 15.319 秒 | 15.071 秒 | 8 / 8 |
+
+混合文档中的纯文字页和规范的六页使用原 PDF 提供的文字及词框。八页扫描件的结果包含逐字段一致的词框和置信度，两种模式的耗时区间有重叠。
+
+`TEXT_PDF` 取 Ubuntu `shared-mime-info` 2.4-4 自带的 `shared-mime-info-spec.pdf`，用 `pdfseparate -f 1 -l 6` 取前六页后按页码用 `pdfunite` 合并。`SCAN_PDF` 用下节的 `scans.pdf`。
+
+```sh
+python benchmarks/pdf_scan_scores.py native-latency "$NATIVE" \
+  "$OUTPUT/mixed.pdf" "$TEXT_PDF" "$SCAN_PDF" --core 2 --repeats 5
+```
+
 #### 浏览器组件
 
-使用当前源码构建浏览器组件时，可以在 `recognizePdf` 传入 `preferTextLayer: true`，或在 MoonBit 的 `recognize_pdf` 传入 `prefer_text_layer=true`。这是行框模式，打开引擎时使用 `words: false`（MoonBit 为 `words=false`）。适合提取整页文字、建立搜索索引或高亮整行。需要词框、字符过滤或 OCR 方向校正时，沿用默认的逐页 OCR。
+从 v0.8.0 起，可以在 `recognizePdf` 传入 `preferTextLayer: true`，或在 MoonBit 的 `recognize_pdf` 传入 `prefer_text_layer=true`。这是行框模式，打开引擎时使用 `words: false`（MoonBit 为 `words=false`）。适合提取整页文字、建立搜索索引或高亮整行。需要词框、字符过滤或 OCR 方向校正时，沿用默认的逐页 OCR。
 
 组件逐页检查 PDF。简单横排文字页直接读取 PDF.js 提供的文本和字体位置，行框换算到与 OCR 相同的页面像素坐标系。这些行的 `confidence` 固定为 `1`，表示文字来自 PDF 文字层。涉及图片、绘图、不可见文本绘制模式或不支持的文本方向时，整页走 OCR。启用预览时，每一页仍会返回预览图。 [PDF.js 文本项与坐标接口](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html#~TextItem)
 
