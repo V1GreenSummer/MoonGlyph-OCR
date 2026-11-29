@@ -37,6 +37,8 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
 
 字符错误率沿用发行评测的 Unicode 和空白归一化，中文表单同时受转录质量和字段输出顺序影响。首次识别包含第一张图片在本地的加载，热请求统计排除了每轮的第一张图片。完整浏览器归档约 11.82 MiB，包含 PDF.js、字体与解码资源。 [PaddleOCR.js Worker 文档](https://www.paddleocr.ai/latest/en/version3.x/inference_deployment/cross_platform/browser.html#worker-mode) · [样本与计分口径](RELEASE.md)
 
+另用一张英文图和一张中文图核对资源下载。按本地服务器实际提供的不同 OCR 资产统计，MoonGlyph OCR 加载 20.78 MiB，PaddleOCR.js 加载 55.44 MiB。该口径不含输入图片、PDF.js 或 HTTP 压缩，适用于此处两份具体部署构建。
+
 用标注框单独比较其中 834 个中文答案字段。按识别行中心归入标注框后，MoonGlyph OCR 和 PaddleOCR.js 的字段字符错误率分别为 11.86% 和 10.76%，完全正确的字段数分别为 610 和 627。此项计分使用已知字段位置。
 
 MoonGlyph OCR 的 `form` 预设将对齐字段按行输出。固化行序后，在 XFUND 中文验证集其余 25 页上对比原有 `document` 预设。两边识别同一批文件，整页字符错误率从 **47.47%** 降到 **39.37%**。两种预设各有一张渐进 JPEG 解码报错，已计为全页错误。可以用 `independent_pages.py zh ... --xfund-phase 0` 生成该确认集。
