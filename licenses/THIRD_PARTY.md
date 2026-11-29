@@ -11,5 +11,6 @@
 | PP-OCRv6 Tiny text detection and recognition models | Apache-2.0. Copyright Baidu and/or the applicable PaddleOCR rights holders. See `rapidocr-models.md` and `models.txt`. [PaddleOCR detection](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx) · [PaddleOCR recognition](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx) |
 
 The optional SLANet Plus table model uses Apache-2.0. Its upstream model and ONNX conversion are listed in `models.txt`.
+The optional PP-DocLayout-S table detector also uses Apache-2.0. The upstream model and pinned ONNX export are listed in `models.txt`.
 
 `Apache-2.0.txt` contains the license text used by the Apache-licensed components.

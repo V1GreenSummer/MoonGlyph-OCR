@@ -15,7 +15,7 @@ cp -- "$libdir/ThirdPartyNotices.txt" "$output/ort-notices/onnxruntime-third-par
 node -e 'if (require(process.argv[1]).version !== "1.30.0") process.exit(1)' \
   "$output/node_modules/onnxruntime-web/package.json"
 
-moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-small-recognizer
+moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-table-detector --with-small-recognizer
 cp -- "$output/models/PP-OCRv6_det_tiny.onnx" "$output/models/PP-OCRv6_rec_tiny.onnx" "$output/ort-input/"
 python -m onnxruntime.tools.convert_onnx_models_to_ort --optimization_style Fixed \
   --output_dir "$output/ort-weights" "$output/ort-input"
@@ -99,6 +99,11 @@ page = Image.new("RGB", (930, 600), "white")
 ImageDraw.Draw(page).text((38, 20), "Monthly sales", font=font, fill="black")
 page.paste(table, (147, 93))
 page.save(output / "table-page.png")
+two_tables = Image.new("RGB", (930, 1220), "white")
+two_tables.paste(page)
+two_tables.paste(table, (147, 680))
+ImageDraw.Draw(two_tables).text((45, 600), "Appendix: Remaining Inventory", font=font, fill="black")
+two_tables.save(output / "two-tables.png")
 Image.init()
 image.save(output / "image-only.pdf", save_all=True, append_images=[image])
 jpeg = BytesIO()
@@ -147,6 +152,15 @@ write_pdf("table-page.pdf", [
     stream(b""),
     stream(b"q 930 0 0 600 0 0 cm /Im Do Q"),
 ])
+two_table_sheet = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 930 1220] /Resources << /XObject << /Im 5 0 R >> >> /Contents %d 0 R >>"
+write_pdf("two-tables.pdf", [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    two_table_sheet % 6, two_table_sheet % 7,
+    stream(zlib.compress(two_tables.tobytes()), b"/Type /XObject /Subtype /Image /Width 930 /Height 1220 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode"),
+    stream(b""),
+    stream(b"q 930 0 0 1220 0 0 cm /Im Do Q"),
+])
 
 # ActualText supplies deterministic Chinese transcripts without a system CJK font.
 def invoice_text(lines):
@@ -188,6 +202,8 @@ cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
 table_model=$output/slanet-plus-portable.onnx
+table_detector=$output/models/pp-doclayout-s.onnx
+cp -- "$table_detector" "$output/pp-doclayout-s.onnx"
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
   >"$output/table.json" 2>"$output/table.log"
@@ -236,6 +252,30 @@ if "$native/moonglyph-ocr" "$output/table-page.pdf" --table-model "$table_model"
   exit 1
 fi
 grep -F "table page 3 is outside the PDF's 2 pages" "$output/pdf-table-invalid.log"
+"$native/moonglyph-ocr" "$output/two-tables.png" --preset form --table-model "$table_model" \
+  --table-detector "$table_detector" > "$output/auto-tables.json" 2>"$output/auto-tables.log"
+"$native/moonglyph-ocr" "$output/two-tables.pdf" --preset form --table-model "$table_model" \
+  --table-detector "$table_detector" --table-page 2 --pdf-raster-long-edge 1220 \
+  > "$output/auto-tables-pdf.json" 2>"$output/auto-tables-pdf.log"
+"$native/moonglyph-ocr" "$output/smoke.png" --table-model "$table_model" \
+  --table-detector "$table_detector" >"$output/auto-tables-empty.json" 2>"$output/auto-tables-empty.log"
+python - "$output" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+image, pdf, empty = (json.loads((root / name).read_text()) for name in
+    ("auto-tables.json", "auto-tables-pdf.json", "auto-tables-empty.json"))
+assert empty == {"tables": []}
+assert [pdf[k] for k in ("page", "width", "height")] == [2, 930, 1220]
+for result in (image, pdf):
+    assert len(result["tables"]) == 2
+    for table in result["tables"]:
+        assert table["error"] is None
+        assert [cell["text"] for cell in table["table"]["cells"]] == ["Item", "Price", "Apple", "4.50", "Pear", "6.25"]
+    assert result["tables"][0]["bounds"]["bottom"] < result["tables"][1]["bounds"]["top"]
+PY
 "$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
 "$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
 cmp "$output/pdf.json" "$output/pdf-stdin.json"
@@ -377,6 +417,8 @@ sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
   MOONBIT_OCR_TEST_TABLE_PAGE="$output/table-page.png" \
   MOONBIT_OCR_TEST_TABLE_PDF="$output/table-page.pdf" \
+  MOONBIT_OCR_TEST_TABLE_DETECTOR="$table_detector" MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE="$output/two-tables.png" \
+  MOONBIT_OCR_TEST_AUTO_TABLE_PDF="$output/two-tables.pdf" \
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"

@@ -342,6 +342,42 @@ let result = engine.recognize_pdf_table(
 
 将上节的 40 张 PubTabNet 表格页面无损嵌入同一份 PDF，逐页按指定区域识别。Linux CLI 与 Poppler 单独导出页面后再识别的结果逐页一致，覆盖 2,501 个单元格。Chromium 中的 MoonBit 组件与原始页面 PNG 的结果逐页一致，覆盖 2,496 个单元格。两组对照分别检验各自入口的文字、结构和坐标。
 
+### 自动定位同页多张表格
+
+PP-DocLayout-S 先定位表格，再由 SLANet Plus 恢复行列、合并关系和单元格。检测模型为可选资源，发行页提供约 4.7 MiB 的 `pp-doclayout-s.onnx`。也可使用 `tools/fetch_models.mbtx` 加 `--with-table-detector` 下载并核对哈希。 [上游模型](https://huggingface.co/PaddlePaddle/PP-DocLayout-S) · [ONNX 导出](https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX/tree/7e851b9e5ad66613d7318a3213ab3336ebe0a514)
+
+```sh
+./moonglyph-ocr report.pdf --preset form --table-page 2 \
+  --table-detector pp-doclayout-s.onnx --table-model slanet-plus-portable.onnx
+```
+
+图片输入可以省略 `--table-page`。CLI 将结果放在 `tables` 数组中。每项提供检测框 `bounds`、`confidence` 和表格结果 `table`。结构解码出错时，该项保留位置和 `error`，页面内其余表格仍可返回。坐标沿用解码后的图片或渲染后的 PDF 页面像素。
+
+```js
+const engine = await createBrowserOcr({
+  preset: "form",
+  tableModel: "/ocr/models/slanet-plus-portable.onnx",
+  tableDetectorModel: "/ocr/models/pp-doclayout-s.onnx",
+});
+const tables = await engine.recognizeTables(imageFile);
+```
+
+JavaScript 的 `recognizePdfTables` 沿用 PDF 模块 URL、页码和渲染长边参数。MoonBit 在 `Engine::open` 增加 `table_detector_url`，图片调用 `recognize_tables`，PDF 调用 `recognize_pdf_tables`。
+
+用 ADIP-DocLayNet-English 测试集的 28 页分别运行 Linux CLI 与 Chromium 中的 MoonBit 组件，两端的计数相同。按置信度排列检测框，与同页未匹配的标注框按交并比 ≥ 0.5 一对一匹配。`得到结构` 记录成功返回结构的匹配框。发行回归还覆盖同页双表、纯文字负例和 PDF 第二页的自动定位。 [数据集](https://huggingface.co/datasets/ADIP-QCRI/ADIP-DocLayNet-English)
+
+| 样本组 | 页数 | 找回的标注表格 | 多出的检测框 | 得到结构 |
+| --- | ---: | ---: | ---: | ---: |
+| 第一组 | 16 | 5 / 7 | 1 | 5 |
+| 确认组 | 12 | 5 / 5 | 1 | 5 |
+
+第一组的测试集行号为 `17, 331, 488, 802, 1273, 1430, 1901, 2843, 3000, 3157, 3628, 3785, 3942, 4256, 4570, 4884`。确认组为 `862, 1201, 1766, 1992, 2105, 2218, 2670, 2896, 3574, 3687, 4591, 4704`。标注格式沿用 [independent_pages.py](independent_pages.py) 的 `cases.json`。
+
+```sh
+python benchmarks/table_localization.py cases.json ./moonglyph-ocr \
+  slanet-plus-portable.onnx pp-doclayout-s.onnx table-localization.json
+```
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。

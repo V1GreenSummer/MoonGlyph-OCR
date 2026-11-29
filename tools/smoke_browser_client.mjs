@@ -18,6 +18,9 @@ const tableModel = process.env.MOONBIT_OCR_TEST_TABLE_MODEL;
 const tableImage = process.env.MOONBIT_OCR_TEST_TABLE_IMAGE;
 const tablePage = process.env.MOONBIT_OCR_TEST_TABLE_PAGE;
 const tablePdf = process.env.MOONBIT_OCR_TEST_TABLE_PDF;
+const tableDetector = process.env.MOONBIT_OCR_TEST_TABLE_DETECTOR;
+const autoTableImage = process.env.MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE;
+const autoTablePdf = process.env.MOONBIT_OCR_TEST_AUTO_TABLE_PDF;
 const recoveryImage = process.env.MOONBIT_OCR_TEST_RECOVERY_IMAGE;
 if (recoveryImage) routes.set("/small-print.png", resolve(recoveryImage));
 if (tableModel && tableImage) {
@@ -26,7 +29,12 @@ if (tableModel && tableImage) {
   if (tablePage) routes.set("/table-page.png", resolve(tablePage));
   if (tablePdf) routes.set("/table-page.pdf", resolve(tablePdf));
 }
-if (pdfs.length || tablePdf) {
+if (tableDetector && autoTableImage && autoTablePdf) {
+  routes.set("/table-detector.onnx", resolve(tableDetector));
+  routes.set("/two-tables.png", resolve(autoTableImage));
+  routes.set("/two-tables.pdf", resolve(autoTablePdf));
+}
+if (pdfs.length || tablePdf || autoTablePdf) {
   for (const asset of ["pdf.mjs", "pdf.worker.mjs"]) {
     routes.set("/ocr/pdfjs/" + asset, join(root, "ocr", "pdfjs", asset));
   }
@@ -124,6 +132,29 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
       assert.equal(invalidPage, "RangeError");
       assert.equal(cancelled, "AbortError");
       assert.deepEqual(fromPdf, { page: 2, width: 930, height: 600, table: fromPage });
+    }
+  }
+  if (tableModel && tableDetector && autoTableImage && autoTablePdf) {
+    const result = await page.evaluate(async () => {
+      const { openAutomaticTableOcr, readTables, readPdfTables, closeOcr } = await import("/client.mjs");
+      const engine = await openAutomaticTableOcr("/ocr/browser.mjs", "/table-model.onnx", "/table-detector.onnx");
+      try {
+        return {
+          image: JSON.parse(await readTables(engine, "/two-tables.png")),
+          pdf: JSON.parse(await readPdfTables(engine, "/two-tables.pdf", 2, 1220)),
+          empty: JSON.parse(await readTables(engine, "/sample.png")),
+        };
+      } finally {
+        await closeOcr(engine);
+      }
+    });
+    assert.deepEqual(result.empty, []);
+    assert.deepEqual(result.pdf, { page: 2, width: 930, height: 1220, tables: result.image });
+    assert.equal(result.image.length, 2);
+    assert.ok(result.image[0].bounds.bottom < result.image[1].bounds.top);
+    for (const table of result.image) {
+      assert.equal(table.error ?? null, null);
+      assert.deepEqual(table.table.cells.map(cell => cell.text), ["Item", "Price", "Apple", "4.50", "Pear", "6.25"]);
     }
   }
   for (const pdf of pdfs) {
