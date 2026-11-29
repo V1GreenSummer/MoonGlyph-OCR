@@ -31,9 +31,12 @@ test "table placement accounts for existing row spans and places text by overlap
   let with_text = table.with_text([
     ("North", @ocr.Box::new(4, 4, 25, 12)),
     ("office", @ocr.Box::new(4, 20, 29, 32)),
+    ("boundary", @ocr.Box::new(27, 40, 34, 52)),
+    ("Edge only", @ocr.Box::new(24, 56, 47, 68)),
+    ("Zero width", @ocr.Box::new(10, 50, 10, 60)),
     ("Outside", @ocr.Box::new(40, 1, 99, 12)),
   ])
-  assert_eq(with_text.cells[0].text, "North office")
+  assert_eq(with_text.cells[0].text, "North office boundary")
   assert_eq(with_text.cells[1].text, "")
 }
 

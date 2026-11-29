@@ -115,6 +115,26 @@ python benchmarks/table_structure.py tables.jsonl tables-prefix.tar.gz "$NATIVE"
   .assets/models/slanet-plus-portable.onnx .assets/table-structure-results
 ```
 
+### 单元格边缘的文字
+
+在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。
+
+从同一固定归档中跳过每类前 26 张，再各取 20 张作确认。Linux CLI 在两组各 20 张上都返回了结构结果。两种规则的整张结构完全正确数分别都是简单表格 20/20、复杂表格 11/20。新规则的 Linux CLI 与 Chromium MoonBit 组件输出逐张一致。
+
+| 确认集指标 | v0.2.0 | 新规则 |
+| --- | ---: | ---: |
+| 简单表格，文字完全正确 | 470 / 759 | 477 / 759 |
+| 复杂表格，文字完全正确 | 959 / 1,515 | 1,015 / 1,515 |
+| 简单表格，参考空白格被填字 | 1 / 102 | 1 / 102 |
+| 复杂表格，参考空白格被填字 | 7 / 147 | 10 / 147 |
+
+复跑时将相同数据归档传给两版 CLI，分别使用不同的输出目录。归档需包含用于选样的图像。
+
+```sh
+python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
+  slanet-plus-portable.onnx .assets/table-confirmation --skip-per-kind 26 --per-kind 20
+```
+
 ## 复跑
 
 准备 Poppler（`pdftoppm`、`pdftotext`）、Ghostscript（`ps2pdf`）、Pillow 和 RapidFuzz，以及三个可执行文件和对应权重。脚本自动生成 PDF、下载固定的 IAM 行图并保存每张图的识别结果和图像摘要。表格标注来自固定修订，脚本读取归档开头并选满两类各 6 张，因此可以只下载归档的前 4 MiB。

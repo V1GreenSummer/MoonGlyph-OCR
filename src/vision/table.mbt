@@ -230,7 +230,8 @@ pub fn decode_table(
 }
 
 ///|
-/// Assign OCR words in reading order to the cell that contains most of the word.
+/// Assign OCR words in reading order. Small cell-boundary errors are tolerated
+/// when the word center is close and the word still overlaps the cell.
 pub fn TableLayout::with_text(
   self : TableLayout,
   words : Array[(String, @ocr.Box)],
@@ -238,7 +239,16 @@ pub fn TableLayout::with_text(
   let contents = Array::makei(self.cells.length(), _ => StringBuilder())
   for word in words {
     let (text, bounds) = word
-    let area = (bounds.right - bounds.left) * (bounds.bottom - bounds.top)
+    let word_width = bounds.right - bounds.left
+    let word_height = bounds.bottom - bounds.top
+    if word_width <= 0 || word_height <= 0 {
+      continue
+    }
+    let area = word_width * word_height
+    // Work in doubled coordinates so a center can lie between two pixels.
+    let center_x = bounds.left + bounds.right
+    let center_y = bounds.top + bounds.bottom
+    let margin = (word_height / 2).min(8)
     let mut best = -1
     let mut largest = 0
     for index, cell in self.cells {
@@ -246,7 +256,12 @@ pub fn TableLayout::with_text(
         let width = bounds.right.min(box.right) - bounds.left.max(box.left)
         let height = bounds.bottom.min(box.bottom) - bounds.top.max(box.top)
         let overlap = width.max(0) * height.max(0)
-        if overlap > largest && overlap * 2 >= area {
+        let near_center = center_x >= 2 * box.left - margin &&
+          center_x <= 2 * box.right + margin &&
+          center_y >= 2 * box.top - margin &&
+          center_y <= 2 * box.bottom + margin
+        if overlap > largest &&
+          (overlap * 2 >= area || (overlap * 4 >= area && near_center)) {
           best = index
           largest = overlap
         }

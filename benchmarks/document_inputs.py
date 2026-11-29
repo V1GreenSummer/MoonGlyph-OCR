@@ -85,7 +85,7 @@ def handwriting_case(directory, sample):
     return {"id": path.stem, "image": str(path), "kind": "handwriting", "reference": row["text"]}
 
 
-def table_cases(directory, annotations, images):
+def table_cases(directory, annotations, images, *, per_kind=6, skip_per_kind=0):
     with annotations.open(encoding="utf-8") as source:
         rows = {row["image_name"]: (index, row) for index, row in enumerate(map(json.loads, source))}
     selected = []
@@ -97,7 +97,10 @@ def table_cases(directory, annotations, images):
                 continue
             index, row = rows[name]
             kind = row["type"]
-            if kind not in ("simple", "complex") or counts[kind] == 6:
+            if kind not in ("simple", "complex") or counts[kind] == skip_per_kind + per_kind:
+                continue
+            counts[kind] += 1
+            if counts[kind] <= skip_per_kind:
                 continue
             table = TableReference()
             table.feed(row["gt_table"])
@@ -112,8 +115,7 @@ def table_cases(directory, annotations, images):
                 "reference": " ".join(table.cells), "cells": len(table.cells),
                 "merged": table.merged, "source_name": name, "table_type": kind,
             })
-            counts[kind] += 1
-            if len(selected) == 12:
+            if len(selected) == 2 * per_kind:
                 return selected
     raise ValueError(f"incomplete table sample: {dict(counts)}")
 
