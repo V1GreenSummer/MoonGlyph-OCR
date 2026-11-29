@@ -15,7 +15,7 @@ cp -- "$libdir/ThirdPartyNotices.txt" "$output/ort-notices/onnxruntime-third-par
 node -e 'if (require(process.argv[1]).version !== "1.30.0") process.exit(1)' \
   "$output/node_modules/onnxruntime-web/package.json"
 
-moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models"
+moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table
 cp -- "$output/models/PP-OCRv6_det_tiny.onnx" "$output/models/PP-OCRv6_rec_tiny.onnx" "$output/ort-input/"
 python -m onnxruntime.tools.convert_onnx_models_to_ort --optimization_style Fixed \
   --output_dir "$output/ort-weights" "$output/ort-input"
@@ -78,6 +78,17 @@ image = Image.new("RGB", (700, 180), "white")
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 54)
 ImageDraw.Draw(image).text((38, 56), "Open text 2026", font=font, fill="black")
 image.save(output / "smoke.png")
+table = Image.new("RGB", (640, 360), "white")
+draw = ImageDraw.Draw(table)
+for x in (20, 320, 620):
+    draw.line((x, 30, x, 330), fill="black", width=3)
+for y in (30, 130, 230, 330):
+    draw.line((20, y, 620, y), fill="black", width=3)
+font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 40)
+for row, labels in enumerate((("Item", "Price"), ("Apple", "4.50"), ("Pear", "6.25"))):
+    for col, label in enumerate(labels):
+        draw.text((55 + 300 * col, 55 + 100 * row), label, font=font, fill="black")
+table.save(output / "table.png")
 Image.init()
 image.save(output / "image-only.pdf", save_all=True, append_images=[image])
 (output / "broken.pdf").write_bytes(b"%PDF-1.7\ninvalid")
@@ -89,6 +100,20 @@ with (output / "oversize.bin").open("wb") as f:
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
+table_model=$output/slanet-plus-portable.onnx
+python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
+"$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
+  >"$output/table.json" 2>"$output/table.log"
+python - "$output/table.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    table = json.load(source)
+assert (table["rows"], table["columns"]) == (3, 2)
+assert len(table["cells"]) == 6
+assert next(cell for cell in table["cells"] if (cell["row"], cell["column"]) == (1, 0))["text"] == "Apple"
+PY
 "$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
 "$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
 cmp "$output/pdf.json" "$output/pdf-stdin.json"
@@ -144,5 +169,6 @@ PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" "$output/image-only.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
-node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
+MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"

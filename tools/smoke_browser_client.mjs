@@ -14,6 +14,12 @@ const routes = new Map([
   ["/client.mjs", join(root, "client.mjs")],
   ["/sample.png", resolve(image)],
 ]);
+const tableModel = process.env.MOONBIT_OCR_TEST_TABLE_MODEL;
+const tableImage = process.env.MOONBIT_OCR_TEST_TABLE_IMAGE;
+if (tableModel && tableImage) {
+  routes.set("/table-model.onnx", resolve(tableModel));
+  routes.set("/table-sample.png", resolve(tableImage));
+}
 if (pdfs.length) {
   for (const asset of ["pdf.mjs", "pdf.worker.mjs"]) {
     routes.set("/ocr/pdfjs/" + asset, join(root, "ocr", "pdfjs", asset));
@@ -42,6 +48,20 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
   await page.getByRole("button", { name: "Recognize" }).click();
   await page.getByRole("status").getByText("Recognition complete.").waitFor();
   const fromFile = JSON.parse(await page.locator("pre").textContent());
+  if (tableModel && tableImage) {
+    const table = await page.evaluate(async () => {
+      const { openTableOcr, readTable, closeOcr } = await import("/client.mjs");
+      const engine = await openTableOcr("/ocr/browser.mjs", "/table-model.onnx");
+      try {
+        return JSON.parse(await readTable(engine, "/table-sample.png"));
+      } finally {
+        await closeOcr(engine);
+      }
+    });
+    assert.deepEqual([table.rows, table.columns], [3, 2]);
+    assert.equal(table.cells.length, 6);
+    assert.equal(table.cells.find(cell => cell.row === 1 && cell.column === 0).text, "Apple");
+  }
   for (const pdf of pdfs) {
     await page.locator("input[type=file]").setInputFiles(resolve(pdf));
     await page.getByRole("button", { name: "Recognize" }).click();

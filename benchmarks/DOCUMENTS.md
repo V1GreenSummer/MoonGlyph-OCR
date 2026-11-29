@@ -71,7 +71,49 @@ MoonGlyph OCR 在这组手写样本上读出了部分内容，所有行都需要
 | Tesseract，整页自动分割 | 81.83% | 4.23% | 4 / 12 |
 | Tesseract，稀疏文字模式 `--psm 11` | 60.95% | 9.22% | 3 / 12 |
 
-MoonGlyph OCR 在 12 张图上均返回了文字区域。当前输出包含行和词的位置、文本与置信度。测试同时检查了结构化表格字段，12 张图均没有返回。表格的行列归属、合并单元格和 HTML/CSV 重建需要结构识别步骤，因此本轮没有可计的结构分数。
+### 表格结构接口
+
+将一张裁好的正向表格图片交给 OCR 引擎，并提供可选的 SLANet Plus 模型。结果包含 `rows`、`columns` 和 `cells`。每个单元格包含从 0 开始的 `row`、`column`，合并范围 `rowspan`、`colspan`，表头标记 `header`、内容 `text` 和原图像素坐标 `bounds`。没有有效边框的单元格仍占据逻辑位置，`bounds` 为 `null`。 [SLANet Plus 模型卡](https://huggingface.co/PaddlePaddle/SLANet_plus)
+
+发行页提供可在 Linux 和浏览器中共用的 `slanet-plus-portable.onnx`，下载后可直接传给命令行或应用。源码同时提供模型下载与转换命令。安装 Python 的 `onnx` 包后，从项目目录运行以下命令。转换处理模型子图的形状声明。 [获取发行包与模型](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases)
+
+```sh
+moon run --target native tools/fetch_models.mbtx .assets/models --with-table
+python tools/prepare_table_model.py .assets/models/slanet-plus.onnx .assets/models/slanet-plus-portable.onnx
+./moonglyph-ocr table.png --preset form --table-model .assets/models/slanet-plus-portable.onnx
+```
+
+网页应用可将转换后的模型放到 `/ocr/models/`，在初始化时传入其 URL。
+
+```js
+const engine = await createBrowserOcr({
+  preset: "form",
+  tableModel: "/ocr/models/slanet-plus-portable.onnx",
+});
+const { rows, columns, cells } = await engine.recognizeTable(file);
+await engine.close();
+```
+
+MoonBit 网页应用可用类型接口读取同一份结果。`table_url` 应指向应用托管的转换后模型。
+
+```moonbit
+let engine = @browser.Engine::open("/ocr/browser.mjs", preset=Form, table_model_url=table_url)
+let table = engine.recognize_table(@browser.ImageSource::from_bytes(image_bytes))
+engine.close()
+```
+
+Linux CLI 和 Chromium 的 MoonBit 类型接口使用同一组 12 张图片复测。两端输出的行列位置、跨度和表头标记逐表一致，文字计分也一致。结构完全匹配要求行列数、每个单元格的位置和跨度均一致。单元格文字按相同逻辑位置和跨度匹配，并统一 Unicode 和空白。
+
+| 指标 | 简单表格 | 复杂表格 |
+| --- | ---: | ---: |
+| 整张结构完全一致 | 6 / 6 | 2 / 6 |
+| 逻辑位置与跨度匹配 | 276 / 276 | 415 / 441 |
+| 非空参考单元格文字完全正确 | 189 / 241 | 165 / 363 |
+
+```sh
+python benchmarks/table_structure.py tables.jsonl tables-prefix.tar.gz "$NATIVE" \
+  .assets/models/slanet-plus-portable.onnx .assets/table-structure-results
+```
 
 ## 复跑
 
