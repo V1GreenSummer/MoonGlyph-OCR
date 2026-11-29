@@ -45,6 +45,13 @@ priv suberror CliError {
 }
 
 ///|
+impl Show for CliError with fn output(self, logger) {
+  match self {
+    InvalidBatch(message) | InvalidUsage(message) => logger.write_string(message)
+  }
+}
+
+///|
 async fn main {
   let args = @env.args()
   match args {

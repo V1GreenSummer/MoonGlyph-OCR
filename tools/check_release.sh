@@ -156,6 +156,12 @@ if "$native/moonglyph-ocr" "$output/image-only.pdf" --preset line 2>"$output/lin
   exit 1
 fi
 grep -F 'expects an image cropped to one text line' "$output/line-pdf.log"
+if "$native/moonglyph-ocr" --preset line --batch "$output/batch.json" >"$output/line-batch.ndjson"; then
+  echo 'A line batch containing a PDF returned success' >&2
+  exit 1
+fi
+grep -F 'expects an image cropped to one text line' "$output/line-batch.ndjson"
+grep -F 'Open text 2026' "$output/line-batch.ndjson"
 if "$native/moonglyph-ocr" "$output/oversize.gif" 2>"$output/oversize-gif.log"; then
   echo 'Native OCR accepted an oversized GIF' >&2
   exit 1
