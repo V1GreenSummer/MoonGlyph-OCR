@@ -91,6 +91,8 @@ await engine.close();
 
 识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。 [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
 
+在源码构建中，给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。 [使用条件与混合 PDF 实测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+
 ## 源码构建
 
 使用 MoonBit `1.0.0-rc1+3c0520448`。 [MoonBit 工具链](https://www.moonbitlang.com/download)

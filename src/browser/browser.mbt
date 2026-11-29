@@ -178,15 +178,16 @@ extern "js" fn recognize_pdf_json(
   last_page : Int32,
   has_last_page : Bool,
   raster_long_edge : Int32,
+  prefer_text_layer : Bool,
   cancellation : PdfCancellation,
   notify : Bool,
   on_page : (String, Int32) -> Unit raise,
 ) -> @js_async.Promise[String] =
-  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, cancellation, notify, onPage) => {
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, preferTextLayer, cancellation, notify, onPage) => {
   #|   const normalize = page => ({
   #|     ...page, regions: page.regions.map(region => ({ ...region, words: region.words ?? [] }))
   #|   });
-  #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, rasterLongEdge, signal: cancellation.signal };
+  #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, rasterLongEdge, preferTextLayer, signal: cancellation.signal };
   #|   if (hasLastPage) options.lastPage = lastPage;
   #|   if (notify) options.onPage = (page, _, total) => onPage(JSON.stringify(normalize(page)), total);
   #|   const pages = await engine.recognizePdf(source, options);
@@ -194,7 +195,9 @@ extern "js" fn recognize_pdf_json(
   #| }
 
 ///|
-/// Render and recognize a PDF locally. Bounds are pixels of each rendered page.
+/// Recognize a PDF locally. Bounds follow the page's raster coordinate space.
+/// When prefer_text_layer is true, supported text-only pages supply line boxes
+/// directly. Open the engine without word boxes or OCR character/orientation filters.
 pub async fn Engine::recognize_pdf(
   self : Engine,
   source : ImageSource,
@@ -203,6 +206,7 @@ pub async fn Engine::recognize_pdf(
   first_page~ : Int32 = 1,
   last_page? : Int32,
   raster_long_edge~ : Int32 = 2400,
+  prefer_text_layer~ : Bool = false,
   cancellation? : PdfCancellation,
   on_page? : (PdfPage, Int32) -> Unit raise,
 ) -> Array[PdfPage] {
@@ -215,6 +219,7 @@ pub async fn Engine::recognize_pdf(
     last_page.unwrap_or(0),
     last_page is Some(_),
     raster_long_edge,
+    prefer_text_layer,
     cancellation.unwrap_or(PdfCancellation::new()),
     on_page is Some(_),
     fn(json, total) raise {

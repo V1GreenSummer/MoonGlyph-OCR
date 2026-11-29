@@ -70,6 +70,7 @@ web=$output/web-package
 python - "$output" <<'PY'
 import sys
 import json
+from io import BytesIO
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -95,6 +96,35 @@ for row, labels in enumerate((("Item", "Price"), ("Apple", "4.50"), ("Pear", "6.
 table.save(output / "table.png")
 Image.init()
 image.save(output / "image-only.pdf", save_all=True, append_images=[image])
+jpeg = BytesIO()
+image.save(jpeg, format="JPEG")
+
+def stream(data, attributes=b""):
+    return b"<< /Length %d %s >>\nstream\n" % (len(data), attributes) + data + b"\nendstream"
+
+page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 700 240] /Resources << /Font << /F 6 0 R >> /XObject << /Im 7 0 R >> >> /Contents %d 0 R >>"
+scan = b"q 700 0 0 180 0 0 cm /Im Do Q\n"
+objects = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+    page % 8, page % 9, page % 10,
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream(jpeg.getvalue(), b"/Type /XObject /Subtype /Image /Width 700 /Height 180 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"),
+    stream(b"BT /F 34 Tf 38 170 Td (Embedded text 2026) Tj ET"),
+    stream(scan + b"BT /F 26 Tf 38 202 Td (Visible caption) Tj ET"),
+    stream(scan),
+]
+pdf = bytearray(b"%PDF-1.4\n")
+offsets = []
+for number, body in enumerate(objects, 1):
+    offsets.append(len(pdf))
+    pdf += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+xref = len(pdf)
+pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+for offset in offsets:
+    pdf += b"%010d 00000 n \n" % offset
+pdf += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+(output / "mixed.pdf").write_bytes(pdf)
 (output / "broken.pdf").write_bytes(b"%PDF-1.7\ninvalid")
 Image.new("P", (4200, 4000)).save(output / "oversize.gif")
 with (output / "oversize.bin").open("wb") as f:
@@ -188,7 +218,8 @@ assert all(1600 <= max(page["width"], page["height"]) <= 1601 for page in second
 assert any("Open text 2026" in region["text"] for region in third["regions"])
 PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
-  "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" "$output/image-only.pdf"
+  "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" \
+  "$output/image-only.pdf" "$output/mixed.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \

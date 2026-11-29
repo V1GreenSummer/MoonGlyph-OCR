@@ -23,6 +23,27 @@ for image in pages/page-*.png; do
 done
 ```
 
+### 优先读取 PDF 文字层
+
+使用当前源码构建浏览器组件时，可以在 `recognizePdf` 传入 `preferTextLayer: true`，或在 MoonBit 的 `recognize_pdf` 传入 `prefer_text_layer=true`。这是行框模式，打开引擎时使用 `words: false`（MoonBit 为 `words=false`）。适合提取整页文字、建立搜索索引或高亮整行。需要词框、字符过滤或 OCR 方向校正时，沿用默认的逐页 OCR。
+
+组件逐页检查 PDF。简单横排文字页直接读取 PDF.js 提供的文本和字体位置，行框换算到与 OCR 相同的页面像素坐标系。这些行的 `confidence` 固定为 `1`，表示文字来自 PDF 文字层。涉及图片、绘图、不可见文本绘制模式或不支持的文本方向时，整页走 OCR。启用预览时，每一页仍会返回预览图。 [PDF.js 文本项与坐标接口](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html#~TextItem)
+
+用发行回归生成的三页测试 PDF，在 Linux Chromium 156 交替测了五轮。第一页为纯文字，第二页为图片加文字标题，第三页为纯扫描。两侧都用 1,600 像素的页面尺寸和 640 像素的预览，从请求 PDF 至回调或完成计时，模型已加载。
+
+| 延迟中位数 | 逐页 OCR | 优先文字层 |
+| --- | ---: | ---: |
+| 第一页 | 567 ms | 144 ms |
+| 整份三页 PDF | 1,269 ms | 975 ms |
+
+三页均返回尺寸、坐标和预览。后两页保留 OCR，逐轮转录一致。用 `tools/check_release.sh` 生成的 `mixed.pdf`，在同一个浏览器集成目录对照复跑。
+
+```sh
+MOONBIT_OCR_PDF_COMPARE_TEXT_LAYER=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=640 \
+  node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" \
+  "$BROWSER_SITE" "$BROWSER_SITE" "$OUTPUT/mixed.pdf" 5 document 1600
+```
+
 ### 真实文档图像组成的 PDF
 
 取浏览器对照清单中各语种的前四页。英文来自 ADIP-DocLayNet-English 确认集，中文来自 XFUND 验证集。将八页原始图像组合为同一个 PDF，用 `pdftotext` 确认没有文本层。Linux CLI 和 Chromium 都使用 v0.1.1 发行包的 `document` 预设处理整份 PDF，渲染长边为 2,400 像素。评分对照原始图像标注，包含字符内容和阅读顺序。两端每页均输出文字。 [样本出处](BROWSER.md#与-paddleocrjs-的同机对照)

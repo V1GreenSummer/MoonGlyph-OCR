@@ -71,9 +71,73 @@ async function makePdfPreview(canvas, longEdge) {
   }
 }
 
+const plainPdfOperators = [
+  "dependency", "save", "restore", "transform", "beginText", "endText", "setCharSpacing",
+  "setWordSpacing", "setHScale", "setLeading", "setFont", "setTextRise", "moveText",
+  "setLeadingMoveText", "setTextMatrix", "nextLine", "showText", "showSpacedText",
+  "nextLineShowText", "nextLineSetSpacingShowText", "setFillRGBColor", "setFillGray",
+  "setFillColorSpace", "setFillColor", "beginMarkedContent", "endMarkedContent",
+];
+
+async function pdfTextRegions(page, viewport, width, height, pdfjs, signal) {
+  if (viewport.rotation !== 0 || !pdfjs.OPS) return undefined;
+  const { items, styles } = await page.getTextContent();
+  signal?.throwIfAborted();
+  if (!items.some(item => item.str?.trim())) return undefined;
+  const { fnArray, argsArray } = await page.getOperatorList();
+  signal?.throwIfAborted();
+  const operators = new Set(plainPdfOperators.map(name => pdfjs.OPS[name]).filter(Number.isInteger));
+  const renderingMode = pdfjs.OPS.setTextRenderingMode;
+  if (fnArray.some((op, index) => !operators.has(op) &&
+      !(op === renderingMode && argsArray[index]?.[0] === 0))) return undefined;
+
+  const scale = viewport.transform[0];
+  const lines = [];
+  let previous;
+  for (const item of items) {
+    const text = item.str?.trim();
+    if (!text) {
+      if (item.hasEOL) previous = undefined;
+      continue;
+    }
+    const [a, b, c, d, x, y] = item.transform;
+    const style = styles[item.fontName];
+    if (item.dir !== "ltr" || style?.vertical || /[\p{Co}\p{Cc}\ufffd]/u.test(text) ||
+        ![a, b, c, d, x, y, item.width].every(Number.isFinite) ||
+        a <= 0 || d <= 0 || Math.abs(b) > 0.001 || Math.abs(c) > 0.001 || item.width <= 0) {
+      return undefined;
+    }
+    const [left, baseline] = viewport.convertToViewportPoint(x, y);
+    const fontHeight = d * scale;
+    const ascent = Number.isFinite(style?.ascent) && style.ascent > 0 ? style.ascent : 0.8;
+    const descent = Number.isFinite(style?.descent) && style.descent < 0 ? style.descent : -0.2;
+    const right = left + item.width * scale;
+    const bounds = {
+      left: Math.max(0, Math.floor(left)), top: Math.max(0, Math.floor(baseline - ascent * fontHeight)),
+      right: Math.min(width, Math.ceil(right)), bottom: Math.min(height, Math.ceil(baseline - descent * fontHeight)),
+    };
+    if (left < -1 || right > width + 1 || bounds.left >= bounds.right || bounds.top >= bounds.bottom) {
+      return undefined;
+    }
+    const gap = left - (previous?.right ?? left);
+    if (previous && gap >= -1 && gap <= fontHeight * 0.8 &&
+        Math.abs(baseline - previous.baseline) <= Math.min(fontHeight, previous.fontHeight) * 0.2) {
+      const separator = /\s$/.test(previous.raw) || /^\s/.test(item.str) || gap > fontHeight * 0.15 ? " " : "";
+      previous.line.text += separator + text;
+      previous.line.bounds.top = Math.min(previous.line.bounds.top, bounds.top);
+      previous.line.bounds.right = Math.max(previous.line.bounds.right, bounds.right);
+      previous.line.bounds.bottom = Math.max(previous.line.bounds.bottom, bounds.bottom);
+    } else {
+      lines.push({ text, bounds, confidence: 1, words: [] });
+    }
+    previous = item.hasEOL ? undefined : { raw: item.str, right, baseline, fontHeight, line: lines.at(-1) };
+  }
+  return lines.length ? lines : undefined;
+}
+
 async function recognizePdf(recognizePixels, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
-  rasterLongEdge = 2400, previewLongEdge = rasterLongEdge,
+  rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false,
 } = {}) {
   if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
     throw new RangeError("PDF raster long edge must be an integer from 320 to 2400");
@@ -81,6 +145,7 @@ async function recognizePdf(recognizePixels, source, {
   if (!Number.isInteger(previewLongEdge) || previewLongEdge < 1 || previewLongEdge > 2400) {
     throw new RangeError("PDF preview long edge must be an integer from 1 to 2400");
   }
+  if (typeof preferTextLayer !== "boolean") throw new TypeError("preferTextLayer must be a boolean");
   if (!pdfModuleUrl || !pdfWorkerUrl) {
     throw new TypeError("PDF recognition requires PDF.js module and worker URLs");
   }
@@ -116,30 +181,42 @@ async function recognizePdf(recognizePixels, source, {
           for (let page = firstPage; page <= end; page++) {
             signal?.throwIfAborted();
             const input = await pdf.getPage(page);
+            let regions;
+            let width;
+            let height;
             try {
               const size = input.getViewport({ scale: 1 });
               const viewport = input.getViewport({ scale: rasterLongEdge / Math.max(size.width, size.height) });
-              canvas.width = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.width)));
-              canvas.height = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.height)));
-              const context = canvas.getContext("2d", { willReadFrequently: true });
-              renderTask = input.render({ canvas, canvasContext: context, viewport });
-              await renderTask.promise;
+              width = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.width)));
+              height = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.height)));
+              if (preferTextLayer) {
+                try {
+                  regions = await pdfTextRegions(input, viewport, width, height, pdfjs, signal);
+                } catch {
+                  signal?.throwIfAborted();
+                }
+              }
+              if (!regions || (onPage && includePreview)) {
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext("2d", { willReadFrequently: !regions });
+                renderTask = input.render({ canvas, canvasContext: context, viewport });
+                await renderTask.promise;
+              }
             } finally {
               renderTask = undefined;
               input.cleanup();
             }
             signal?.throwIfAborted();
-            const { width, height } = canvas;
-            const pixels = canvas.getContext("2d").getImageData(0, 0, width, height);
+            const pixels = regions ? undefined : canvas.getContext("2d").getImageData(0, 0, width, height);
             const previewTask = onPage && includePreview ? makePdfPreview(canvas, previewLongEdge) : undefined;
             // Preview encoding has captured its bitmap. Release the render canvas before inference.
             canvas.width = canvas.height = 0;
             // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
-            const [ocr, preview] = await Promise.allSettled([recognizePixels(pixels, signal), previewTask]);
+            const [ocr, preview] = await Promise.allSettled([regions ?? recognizePixels(pixels, signal), previewTask]);
             if (ocr.status === "rejected") throw ocr.reason;
             if (preview.status === "rejected") throw preview.reason;
-            const regions = ocr.value;
-            const result = { page, width, height, regions };
+            const result = { page, width, height, regions: ocr.value };
             pages.push(result);
             signal?.throwIfAborted();
             if (onPage) await onPage(result, preview.value, end - firstPage + 1);
@@ -226,6 +303,10 @@ export async function createBrowserOcr({
     recognizePdf: (source, pdfOptions) => enqueue(() => {
       if (options.preset === "line") {
         throw new Error("The line preset expects an image cropped to one text line");
+      }
+      if (pdfOptions?.preferTextLayer && (options.words || options.allowedChars ||
+          options.orientationModel || (options.rotation ?? 0) !== 0)) {
+        throw new Error("PDF text-layer extraction requires line boxes without OCR character or orientation filters");
       }
       return recognizePdf(recognizePixels, source, pdfOptions);
     }),

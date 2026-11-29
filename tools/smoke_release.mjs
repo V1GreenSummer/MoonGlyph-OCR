@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
-const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf] = process.argv;
+const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf, mixedPdf] = process.argv;
 if (!expected) {
   throw new Error("Usage: smoke_release.mjs NODE_MODULES BROWSER|- WEB_BUNDLE IMAGE EXPECTED_TEXT");
 }
@@ -21,6 +21,7 @@ if (pdf) {
     routes.set("/pdfjs/" + name, join(bundle, "pdfjs", name));
   }
 }
+if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const externalRequests = [];
   const origin = new URL(page.url()).origin;
@@ -150,6 +151,60 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     });
     assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true,
       invalidSize: true, previewFailed: true, previews: [1600, 640], sameRegions: true, range: [[2, 1600]] });
+  }
+  if (mixedPdf) {
+    const hybrid = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const engine = await createBrowserOcr();
+      const pdf = {
+        pdfModuleUrl: "/pdfjs/pdf.mjs", pdfWorkerUrl: "/pdfjs/pdf.worker.mjs",
+        rasterLongEdge: 1600, previewLongEdge: 640, preferTextLayer: true, includePreview: true,
+      };
+      let pixelRequests = 0;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...transfer) {
+        if (message?.method === "pixels") pixelRequests++;
+        return post.call(this, message, ...transfer);
+      };
+      const previews = [];
+      try {
+        const pages = await engine.recognizePdf("/mixed.pdf", {
+          ...pdf,
+          async onPage(page, preview, total) {
+            const bitmap = await createImageBitmap(preview);
+            try {
+              previews.push([page.page, total, Math.max(bitmap.width, bitmap.height)]);
+            } finally {
+              bitmap.close();
+            }
+          },
+        });
+        const requests = pixelRequests;
+        const cancel = new AbortController();
+        let aborted = false;
+        try {
+          await engine.recognizePdf("/mixed.pdf", {
+            ...pdf, includePreview: false, signal: cancel.signal, onPage: () => cancel.abort(),
+          });
+        } catch (error) {
+          aborted = error.name === "AbortError";
+        }
+        return { pages, previews, requests, aborted, abortRequests: pixelRequests - requests };
+      } finally {
+        Worker.prototype.postMessage = post;
+        await engine.close();
+      }
+    });
+    assert.equal(hybrid.requests, 2);
+    assert.deepEqual(hybrid.previews, [[1, 3, 640], [2, 3, 640], [3, 3, 640]]);
+    assert.equal(hybrid.aborted, true);
+    assert.equal(hybrid.abortRequests, 0);
+    assert.deepEqual(hybrid.pages[0].regions.map(region => region.text), ["Embedded text 2026"]);
+    assert.ok(hybrid.pages.slice(1).every(page => page.regions.some(region => region.text.includes(expected))));
+    for (const page of hybrid.pages) for (const { bounds } of page.regions) {
+      assert.ok(0 <= bounds.left && bounds.left < bounds.right && bounds.right <= page.width);
+      assert.ok(0 <= bounds.top && bounds.top < bounds.bottom && bounds.bottom <= page.height);
+    }
   }
   for (const [file, message] of [[oversize, "4200"], [oversizedBytes, "64 MiB"]]) {
     if (!file) continue;
