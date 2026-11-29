@@ -202,3 +202,34 @@ python benchmarks/document_inputs.py "$output" \
 ```
 
 逐样本输出和汇总见评测目录中的 `results.json`。独立发行回归使用生成的多页纯图像 PDF 验证端到端识别。
+## 中文票据字段
+
+提取示例使用 Python 3 标准库。它接收 MoonGlyph OCR 的行 JSON，可通过管道处理单张图片或扫描 PDF，也可以在已有程序中导入 `examples/chinese_invoice_fields.py`，调用 `extract(regions)`。
+
+```sh
+./moonglyph-ocr invoice.jpg --preset form --json | python3 examples/chinese_invoice_fields.py -
+./moonglyph-ocr invoices.pdf --preset form --json | python3 examples/chinese_invoice_fields.py -
+```
+
+图片输出如 `{"发票代码": "0123456789", "发票号码": "00123456"}`。PDF 按页返回 `page` 和 `fields`。所有编号以字符串输出，保留前导零。规则支持发票代码、发票号码、票据代码、票据号码、印刷序号、电子客票号码和车票号。候选编号需要与标签同行或紧邻标签右侧，车票号也可通过车次、车站和座位信息辅助判断。没有候选或候选冲突时，输出省略该字段。
+
+使用 v0.3.0 Linux CLI 和 `form` 预设，在 SCID 作者公开展示的 6 张脱敏扫描件中，人工核对了 9 个清晰可读的编号。下表按字段名称和完整字符串同时匹配计分，包含前导零。样本仅涵盖作者的展示图片。 [SCID 数据集与展示图片](https://davar-lab.github.io/dataset/scid.html)
+
+| 识别模型 | 完全匹配 | 缺失 | 已标注字段的错误值 | 未纳入评分的输出 |
+| --- | ---: | ---: | ---: | ---: |
+| 默认 PP-OCRv6 Tiny | 6 / 9 | 3 | 0 | 0 |
+| 可选 PP-OCRv6 Small | 8 / 9 | 1 | 0 | 1 |
+
+Small 补回了客运发票代码和通行费票据代码。客运发票号码在两套 OCR 的原始输出中都已读到，但标签缺失，示例保留空缺，便于后续人工核对。
+
+```sh
+mkdir -p .assets/scid
+for image in air general taxi pass toll train; do
+  curl -fL "https://davar-lab.github.io/img/invoice_contest/$image.jpg" \
+    -o ".assets/scid/$image.jpg"
+done
+python3 benchmarks/scid_fields.py ./moonglyph-ocr .assets/scid
+python3 benchmarks/scid_fields.py ./moonglyph-ocr .assets/scid \
+  --recognizer-model ./PP-OCRv6_rec_small.onnx
+python3 -m unittest discover -s examples -p test_chinese_invoice_fields.py
+```

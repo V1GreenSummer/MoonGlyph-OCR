@@ -24,7 +24,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 
 处理英文手写行时，可选用 PP-OCRv6 Small 识别器。 [权重获取和实测](benchmarks/DOCUMENTS.md#可选-small-识别器)
 
-做票据录入时，可将 OCR 的 JSON 输出传给日期与总额提取示例。 [命令与评测](benchmarks/BROWSER.md#改进日期与总额候选)
+做票据录入时，可将 OCR 的 JSON 输出传给字段提取示例。 [中文票号和发票代码](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
 
 ### 识别 PDF
 
