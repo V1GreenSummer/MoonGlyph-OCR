@@ -47,6 +47,8 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 从 v0.10.0 起，也可以传入整页图片和已知的表格区域。单元格坐标对应整页，应用可直接在原图上高亮单元格。 [命令行和网页组件示例](benchmarks/DOCUMENTS.md#识别整页中的指定表格)
 
+从 v0.11.0 起，识别 PDF 中的表格时可传入原始 PDF、页码和可选的区域。结果包含该页的渲染尺寸与表格数据，应用可以把单元格坐标贴回页面。 [PDF 表格接入示例](benchmarks/DOCUMENTS.md#识别-pdf-里的指定表格)
+
 ## 接入网页应用
 
 将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。 [静态资源压缩配置与实测](benchmarks/BROWSER.md#首次加载与-http-压缩)
@@ -55,7 +57,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.10.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.10.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.11.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.11.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {

@@ -309,6 +309,39 @@ let table = engine.recognize_table(@browser.ImageSource::from_bytes(image_bytes)
 
 用下文的 40 张 PubTabNet 确认图复测。将每张原始表格裁图放到一张带页眉的新图中，裁图左上角位于整页的第 147 列和第 93 行，以零为起点。Linux CLI 和 Chromium 中的 MoonBit 类型接口分别比较裁图、整页两条调用路径。两端均有 40 / 40 张结果在换算坐标后完全相同，覆盖 2,496 个单元格的文字、行列、跨度、表头与坐标。
 
+### 识别 PDF 里的指定表格
+
+给定 PDF、从 1 开始的页码和可选的表格区域，组件会渲染该页，并返回 `page`、`width`、`height` 和 `table`。区域及单元格边框都使用渲染后的页面像素。选择区域时，使用与 OCR 请求相同的渲染长边，默认 2,400 像素。省略区域时，所选页整体作为表格输入。
+
+```sh
+./moonglyph-ocr report.pdf --preset form --table-model slanet-plus-portable.onnx \
+  --table-page 2 --pdf-raster-long-edge 930 --table-region 147,93,787,453
+```
+
+```js
+const result = await engine.recognizePdfTable(file, {
+  pdfModuleUrl: "/ocr/pdfjs/pdf.mjs",
+  pdfWorkerUrl: "/ocr/pdfjs/pdf.worker.mjs",
+  page: 2,
+  rasterLongEdge: 930,
+  region: { left: 147, top: 93, right: 787, bottom: 453 },
+});
+```
+
+```moonbit
+let region : @browser.Bounds = { left: 147, top: 93, right: 787, bottom: 453 }
+let result = engine.recognize_pdf_table(
+  @browser.ImageSource::from_bytes(pdf_bytes),
+  pdf_module_url="/ocr/pdfjs/pdf.mjs",
+  pdf_worker_url="/ocr/pdfjs/pdf.worker.mjs",
+  page=2,
+  raster_long_edge=930,
+  region~,
+)
+```
+
+将上节的 40 张 PubTabNet 表格页面无损嵌入同一份 PDF，逐页按指定区域识别。Linux CLI 与 Poppler 单独导出页面后再识别的结果逐页一致，覆盖 2,501 个单元格。Chromium 中的 MoonBit 组件与原始页面 PNG 的结果逐页一致，覆盖 2,496 个单元格。两组对照分别检验各自入口的文字、结构和坐标。
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。
