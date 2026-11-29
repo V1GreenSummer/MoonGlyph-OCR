@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonBit app using MoonGlyph OCR</title>
+<h1>Read text from an image</h1>
+<form>
+  <label>Image <input type="file" name="image" accept="image/*" required></label>
+  <button type="submit">Recognize</button>
+</form>
+<p role="status"></p>
+<pre></pre>
+<script type="module">
+  import { openOcr, readFile } from "./client.mjs";
+
+  const form = document.querySelector("form");
+  const button = form.querySelector("button");
+  const status = document.querySelector("[role=status]");
+  let engine;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = form.elements.image.files[0];
+    if (!file) return;
+    button.disabled = true;
+    status.textContent = "Recognizing…";
+    const output = document.querySelector("pre");
+    output.textContent = "";
+    try {
+      engine ??= await openOcr("./ocr/browser.mjs");
+      const regions = JSON.parse(await readFile(engine, file));
+      output.textContent = JSON.stringify(regions, null, 2);
+      status.textContent = regions.length ? "Recognition complete." : "No text found.";
+    } catch (error) {
+      status.textContent = error.message ?? String(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>

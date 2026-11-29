@@ -1,0 +1,12 @@
+import {
+  "V1GreenSummer/moonglyph-ocr/browser",
+  "moonbitlang/core/async/js_async",
+}
+
+pkgtype(kind: "foreign_library")
+
+supported_targets = "js"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async/js_async" ],
+)
