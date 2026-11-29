@@ -38,6 +38,8 @@ done
 
 三页均返回尺寸、坐标和预览。后两页保留 OCR，逐轮转录一致。用 `tools/check_release.sh` 生成的 `mixed.pdf`，在同一个浏览器集成目录对照复跑。
 
+另抽查 Ubuntu 附带的 Shared MIME-info 2.4-4 规范、Fontconfig 2.15.0 用户手册、foo2zjs 驱动手册和 Arphic UMing 字体对比文档各前两页。前三份的六页直接读取文字，字体对比文档的两页带裁剪和绘图，使用 OCR。八页均返回了文字。
+
 ```sh
 MOONBIT_OCR_PDF_COMPARE_TEXT_LAYER=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=640 \
   node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" \

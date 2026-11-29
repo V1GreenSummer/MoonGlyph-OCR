@@ -110,7 +110,7 @@ objects = [
     page % 8, page % 9, page % 10,
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     stream(jpeg.getvalue(), b"/Type /XObject /Subtype /Image /Width 700 /Height 180 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"),
-    stream(b"BT /F 34 Tf 38 170 Td (Embedded text 2026) Tj ET"),
+    stream(b"0 0 0 RG BT /F 34 Tf 38 170 Td (Embedded text 2026) Tj ET"),
     stream(scan + b"BT /F 26 Tf 38 202 Td (Visible caption) Tj ET"),
     stream(scan),
 ]

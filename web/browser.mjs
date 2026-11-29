@@ -76,7 +76,8 @@ const plainPdfOperators = [
   "setWordSpacing", "setHScale", "setLeading", "setFont", "setTextRise", "moveText",
   "setLeadingMoveText", "setTextMatrix", "nextLine", "showText", "showSpacedText",
   "nextLineShowText", "nextLineSetSpacingShowText", "setFillRGBColor", "setFillGray",
-  "setFillColorSpace", "setFillColor", "beginMarkedContent", "endMarkedContent",
+  "setFillColorSpace", "setFillColor", "setStrokeRGBColor", "setStrokeGray",
+  "setStrokeColorSpace", "setStrokeColor", "beginMarkedContent", "endMarkedContent",
 ];
 
 async function pdfTextRegions(page, viewport, width, height, pdfjs, signal) {
