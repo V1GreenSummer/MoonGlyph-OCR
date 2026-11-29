@@ -146,6 +146,7 @@ export async function createBrowserOcr({
     detector: sourceUrl(detector),
     recognizer: sourceUrl(recognizer),
     orientationModel: sourceUrl(options.orientationModel),
+    tableModel: sourceUrl(options.tableModel),
   };
   let worker;
   async function getWorker() {
@@ -187,6 +188,7 @@ export async function createBrowserOcr({
   }
   return {
     recognize: source => enqueue(async () => (await getWorker()).call("image", sourceUrl(source))),
+    recognizeTable: source => enqueue(async () => (await getWorker()).call("table", sourceUrl(source))),
     recognizeImageData: image => enqueue(async () => (await getWorker()).call("pixels", image)),
     recognizePdf: (source, pdfOptions) => enqueue(() => recognizePdf(recognizePixels, source, pdfOptions)),
     close() {

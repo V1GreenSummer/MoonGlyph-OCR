@@ -41,6 +41,26 @@ pub(all) struct PdfPage {
 }
 
 ///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct TableCell {
+  row : Int
+  column : Int
+  rowspan : Int
+  colspan : Int
+  header : Bool
+  bounds : Bounds?
+  text : String
+}
+
+///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Table {
+  rows : Int
+  columns : Int
+  cells : Array[TableCell]
+}
+
+///|
 #external
 pub type PdfCancellation
 
@@ -75,12 +95,14 @@ extern "js" fn open_browser(
   words : Bool,
   detector_url : String,
   recognizer_url : String,
+  table_url : String,
 ) -> @js_async.Promise[Engine] =
-  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl) => {
+  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl, tableUrl) => {
   #|   const { createBrowserOcr } = await import(new URL(moduleUrl, document.baseURI).href);
   #|   const options = { preset, words };
   #|   if (detectorUrl) options.detector = detectorUrl;
   #|   if (recognizerUrl) options.recognizer = recognizerUrl;
+  #|   if (tableUrl) options.tableModel = tableUrl;
   #|   return createBrowserOcr(options);
   #| }
 
@@ -92,6 +114,7 @@ pub async fn Engine::open(
   words~ : Bool = false,
   detector_url? : String,
   recognizer_url? : String,
+  table_model_url? : String,
 ) -> Engine {
   let name = match preset {
     Fast => "fast"
@@ -104,6 +127,7 @@ pub async fn Engine::open(
     words,
     detector_url.unwrap_or(""),
     recognizer_url.unwrap_or(""),
+    table_model_url.unwrap_or(""),
   ).wait()
 }
 
@@ -124,6 +148,19 @@ pub async fn Engine::recognize(
   image : ImageSource,
 ) -> Array[Region] {
   @json.from_json(@json.parse(recognize_json(self, image).wait()))
+}
+
+///|
+extern "js" fn recognize_table_json(
+  engine : Engine,
+  image : ImageSource,
+) -> @js_async.Promise[String] =
+  #| async (engine, image) => JSON.stringify(await engine.recognizeTable(image))
+
+///|
+/// Recover the logical grid and text from an upright cropped table image.
+pub async fn Engine::recognize_table(self : Engine, image : ImageSource) -> Table {
+  @json.from_json(@json.parse(recognize_table_json(self, image).wait()))
 }
 
 ///|
@@ -186,7 +223,7 @@ extern "js" fn close_browser(engine : Engine) -> @js_async.Promise[Unit] =
   #| engine => engine.close()
 
 ///|
-/// Finish queued requests and release both model sessions.
+/// Finish queued requests and release model sessions.
 pub async fn Engine::close(self : Engine) -> Unit {
   close_browser(self).wait()
 }

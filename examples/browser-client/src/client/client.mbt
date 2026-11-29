@@ -7,6 +7,28 @@ pub fn open_ocr(bundle_url : String) -> @js_async.Promise[@browser.Engine] {
 }
 
 ///|
+#export_name("openTableOcr")
+pub fn open_table_ocr(
+  bundle_url : String,
+  model_url : String,
+) -> @js_async.Promise[@browser.Engine] {
+  @js_async.Promise::from_async(() => {
+    @browser.Engine::open(bundle_url, preset=Form, table_model_url=model_url)
+  })
+}
+
+///|
+#export_name("readTable")
+pub fn read_table(
+  engine : @browser.Engine,
+  image : @browser.ImageSource,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    ToJson::to_json(engine.recognize_table(image)).stringify()
+  })
+}
+
+///|
 #export_name("readFile")
 pub fn read_file(
   engine : @browser.Engine,

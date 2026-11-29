@@ -58,11 +58,11 @@ export function readOcrInput(source, signal) {
   return bytes(source, maxEncodedImageBytes, signal);
 }
 
-async function openModel(runtime, model, options) {
+async function openModel(runtime, model, options, outputCount = 1) {
   const session = await runtime.InferenceSession.create(model, options);
-  if (session.inputNames.length !== 1 || session.outputNames.length !== 1) {
+  if (session.inputNames.length !== 1 || session.outputNames.length !== outputCount) {
     await session.release();
-    throw new Error("Expected an OCR model with one input and one output");
+    throw new Error(`Expected an OCR model with one input and ${outputCount} output(s)`);
   }
   return session;
 }
@@ -90,7 +90,7 @@ export async function createOcr({
   detectorLimit = preset === "fast" ? 768 : 1792,
   tileSize = 0, anchorLayout = false, sessionOptions = {},
   allowedChars, beamSearch = false, sectionLayout = preset === "document",
-  rotation = 0, orientationModel, words = false,
+  rotation = 0, orientationModel, tableModel, words = false,
   recognizerLimit = preset === "fast" ? 768 : 1280,
   stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
@@ -124,28 +124,58 @@ export async function createOcr({
   if (orientationModel !== undefined && rotation !== 0) {
     throw new RangeError("Use either a manual rotation or an orientation model");
   }
-  const [detectorBytes, recognizerBytes, orientationBytes] = await Promise.all([
+  const [detectorBytes, recognizerBytes, orientationBytes, tableBytes] = await Promise.all([
     bytes(detector), bytes(recognizer), orientationModel === undefined ? undefined : bytes(orientationModel),
+    tableModel === undefined ? undefined : bytes(tableModel),
   ]);
   const labels = core.parseAlphabet(alphabet ?? embeddedAlphabet(recognizerBytes));
   if (core.alphabetSize(labels) === 0) throw new Error("Empty recognition alphabet");
-  const decoder = allowedChars === undefined && !beamSearch && !words
+  const tableLabels = tableBytes === undefined ? undefined : core.parseAlphabet(embeddedAlphabet(tableBytes));
+  if (tableLabels !== undefined && !core.isTableAlphabet(tableLabels)) {
+    throw new Error("Expected the SLANet Plus table vocabulary");
+  }
+  const decoder = allowedChars === undefined && !beamSearch && !words && tableLabels === undefined
     ? undefined
     : core.makeDecoder(labels, allowedChars ?? "", allowedChars === undefined, beamSearch);
   const options = { executionProviders: ["wasm"], ...sessionOptions };
   const det = await openModel(runtime, detectorBytes, options);
   let rec;
   let orientation;
+  let table;
   try {
     rec = await openModel(runtime, recognizerBytes, options);
     if (orientationBytes !== undefined) orientation = await openModel(runtime, orientationBytes, options);
+    if (tableBytes !== undefined) table = await openModel(runtime, tableBytes, { logSeverityLevel: 3, ...options }, 2);
   } catch (error) {
-    try {
-      await rec?.release().catch(() => {});
-    } finally {
-      await det.release().catch(() => {});
-    }
+    for (const model of [orientation, rec, det]) await model?.release().catch(() => {});
     throw error;
+  }
+
+  async function tableLayout(page, regions) {
+    const input = core.tableInput(page);
+    const tensor = new runtime.Tensor("float32", input.data, input.dims);
+    let outputs;
+    try {
+      outputs = await table.run({ [table.inputNames[0]]: tensor });
+      const findOutput = size => Object.values(outputs).find(({ dims }) =>
+        dims.length === 3 && dims[0] === 1 && dims[2] === size);
+      const scores = findOutput(50);
+      const points = findOutput(8);
+      if (scores?.type !== "float32" || points?.type !== "float32" ||
+          scores.dims[1] !== points.dims[1] || scores.dims[1] < 1 || scores.dims[1] > 512) {
+        throw new Error("Invalid SLANet Plus output shapes");
+      }
+      const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
+      return JSON.parse(core.decodeTable(page, scores.data, points.data, tableLabels,
+        parts.map(part => part.text), parts.map(({ bounds }) =>
+          [bounds.left, bounds.top, bounds.right, bounds.bottom])));
+    } finally {
+      try {
+        for (const output of Object.values(outputs ?? {})) output.dispose();
+      } finally {
+        tensor.dispose();
+      }
+    }
   }
 
   async function classifyPage(page) {
@@ -200,9 +230,12 @@ export async function createOcr({
 
   let pending = Promise.resolve();
   let closing;
-  function enqueue(preparePage) {
+  function enqueue(preparePage, tableRequest = false) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
+      if (tableRequest && (table === undefined || orientation !== undefined || rotation !== 0)) {
+        throw new Error("Table recognition requires the SLANet Plus model and an upright table image");
+      }
       const source = await preparePage();
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const page = correction === 0 ? source : core.rotatePage(source, correction);
@@ -222,7 +255,7 @@ export async function createOcr({
                 time * classes !== data.length) {
               throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
             }
-            const decoded = words
+            const decoded = words || tableRequest
               ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
               : decoder === undefined
               ? core.decodeRegion(crop, data, classes, labels)
@@ -260,7 +293,7 @@ export async function createOcr({
           if (region.words) for (const word of region.words) restore(word);
         }
       }
-      return ordered;
+      return tableRequest ? tableLayout(page, ordered) : ordered;
     });
     pending = task.catch(() => {});
     return task;
@@ -269,6 +302,9 @@ export async function createOcr({
   return {
     recognize(encoded) {
       return enqueue(async () => core.decodePage(await readOcrInput(encoded)));
+    },
+    recognizeTable(encoded) {
+      return enqueue(async () => core.decodePage(await readOcrInput(encoded)), true);
     },
     recognizeImageData({ width, height, data }) {
       return enqueue(() => {
@@ -285,15 +321,15 @@ export async function createOcr({
     },
     close() {
       closing ??= pending.then(async () => {
-        try {
-          await orientation?.release();
-        } finally {
+        let failure;
+        for (const model of [table, orientation, rec, det]) {
           try {
-            await rec.release();
-          } finally {
-            await det.release();
+            await model?.release();
+          } catch (error) {
+            failure ??= error;
           }
         }
+        if (failure) throw failure;
       });
       return closing;
     },

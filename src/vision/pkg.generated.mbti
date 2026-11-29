@@ -2,21 +2,25 @@
 package "V1GreenSummer/moonglyph-ocr/vision"
 
 import {
-  "mizchi/image",
   "V1GreenSummer/moonglyph-ocr",
+  "mizchi/image",
   "moonbitlang/core/json",
 }
 
 // Values
 pub fn add_orientation_scores(MutArrayView[Float], ArrayView[Float], Int32) -> Bool
 
-pub fn annotated_png(@image.ImageData, Array[@ocr.Box]) -> Bytes raise @image.EncodeError
+pub fn allow_jpeg_retry(Bytes) -> Bool raise DecodeLimitError
 
-pub fn[T] build_detector_input(@image.ImageData, @ocr.Box, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float])) -> T
+pub fn annotated_png(@image.ImageData, Array[@moonglyph-ocr.Box]) -> Bytes raise @image.EncodeError
+
+pub fn[T] build_detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float])) -> T
 
 pub fn[T] build_orientation_input(@image.ImageData, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float])) -> T
 
 pub fn[T] build_recognizer_input(@image.ImageData, TextCrop, (Int32, Int32) -> (T, MutArrayView[Float]), width_limit? : Int32) -> T
+
+pub fn check_encoded_image_size(Int32) -> Unit raise DecodeLimitError
 
 pub fn crop_bgr(@image.ImageData, TextCrop, width~ : Int32, height~ : Int32, padded_width~ : Int32) -> Array[Float]
 
@@ -28,13 +32,19 @@ pub fn decode_model_text_view(ArrayView[Float], Int32, Array[String]) -> (String
 
 pub fn decode_page(Bytes) -> @image.ImageData raise
 
+pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32) -> TableLayout raise TableDecodeError
+
 pub let default_recognizer_limit : Int32
 
 pub fn detection_strips(Int32, Int32, Int32) -> Array[DetectionTile]
 
 pub fn detection_tiles(Int32, Int32, Int32) -> Array[DetectionTile]
 
-pub fn detector_input(@image.ImageData, @ocr.Box, Int32, Bool) -> ModelInput
+pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool) -> ModelInput
+
+pub fn is_table_alphabet(Array[String]) -> Bool
+
+pub let max_encoded_image_bytes : Int32
 
 pub fn merge_tile_crops(Array[TextCrop], DetectionTile, Array[TextCrop]) -> Unit
 
@@ -46,25 +56,37 @@ pub fn parse_alphabet(String) -> Array[String]
 
 pub fn planar_bgr(@image.ImageData, left~ : Int32, top~ : Int32, right~ : Int32, bottom~ : Int32, width~ : Int32, height~ : Int32, padded_width~ : Int32, detection~ : Bool) -> Array[Float]
 
-pub fn reading_order(Array[@ocr.Box]) -> Array[@ocr.Box]
+pub fn reading_order(Array[@moonglyph-ocr.Box]) -> Array[@moonglyph-ocr.Box]
 
-pub fn[T] reading_order_by(Array[T], (T) -> @ocr.Box, anchor_count? : Int32) -> Array[T]
+pub fn[T] reading_order_by(Array[T], (T) -> @moonglyph-ocr.Box, anchor_count? : Int32) -> Array[T]
 
 pub fn recognizer_input(@image.ImageData, TextCrop, width_limit? : Int32) -> ModelInput
 
-pub fn[T] sectioned_order_by(Array[T], (T) -> @ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
+pub fn[T] row_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
+
+pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
+
+pub fn table_input(@image.ImageData) -> Array[Float]
+
+pub let table_input_size : Int32
 
 pub fn text_crops(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
 
 pub fn text_crops_view(ArrayView[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
 
-pub fn text_regions(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[@ocr.Box]
+pub fn text_regions(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[@moonglyph-ocr.Box]
 
 // Errors
 pub suberror DecodeLimitError {
   InvalidRasterSize(Int64, Int64)
+  EncodedImageTooLarge
+  InvalidTiffDimensions
 }
 pub impl Show for DecodeLimitError
+
+pub suberror TableDecodeError {
+  InvalidTable(String)
+}
 
 // Types and methods
 pub struct CtcDecoder {
@@ -83,18 +105,18 @@ pub fn DetectionMosaic::crops(Self) -> Array[TextCrop]
 pub fn DetectionMosaic::new(Int32, Int32, Int32, allocate? : (Int32) -> FixedArray[Float]) -> Self
 
 pub struct DetectionTile {
-  window : @ocr.Box
-  core : @ocr.Box
+  window : @moonglyph-ocr.Box
+  core : @moonglyph-ocr.Box
 }
 
 #derive(@json.ToJson)
 pub struct LocatedWord {
   text : String
-  bounds : @ocr.Box
+  bounds : @moonglyph-ocr.Box
   confidence : Float
 }
 pub fn LocatedWord::to_json(Self) -> @json.Json
-pub fn LocatedWord::with_bounds(Self, @ocr.Box) -> Self
+pub fn LocatedWord::with_bounds(Self, @moonglyph-ocr.Box) -> Self
 
 pub struct ModelInput {
   width : Int32
@@ -111,15 +133,35 @@ pub(all) enum PageRotation {
 pub fn PageRotation::apply(Self, @image.ImageData) -> @image.ImageData
 pub fn PageRotation::degrees(Self) -> Int32
 pub fn PageRotation::from_degrees(Int32) -> Self?
-pub fn PageRotation::source_bounds(Self, @image.ImageData, @ocr.Box) -> @ocr.Box
+pub fn PageRotation::source_bounds(Self, @image.ImageData, @moonglyph-ocr.Box) -> @moonglyph-ocr.Box
+
+#derive(@json.ToJson)
+pub struct TableCell {
+  row : Int32
+  column : Int32
+  rowspan : Int32
+  colspan : Int32
+  header : Bool
+  bounds : @moonglyph-ocr.Box?
+  text : String
+}
+
+#derive(@json.ToJson)
+pub struct TableLayout {
+  rows : Int32
+  columns : Int32
+  cells : Array[TableCell]
+}
+pub fn TableLayout::to_json(Self) -> @json.Json
+pub fn TableLayout::with_text(Self, Array[(String, @moonglyph-ocr.Box)]) -> Self
 
 pub struct TextCrop {
-  bounds : @ocr.Box
+  bounds : @moonglyph-ocr.Box
   // private fields
 }
 pub fn TextCrop::baseline_slope(Self) -> Float
 pub fn TextCrop::height(Self) -> Float
-pub fn TextCrop::text_bounds(Self) -> @ocr.Box
+pub fn TextCrop::text_bounds(Self) -> @moonglyph-ocr.Box
 
 // Type aliases
 

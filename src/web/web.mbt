@@ -33,6 +33,55 @@ fn allocate_input(
 }
 
 ///|
+#export_name("tableInput")
+pub fn table_input(page : @image.ImageData) -> JsInput {
+  let size = @vision.table_input_size
+  let (input, destination) = allocate_input(size, size)
+  let values = @vision.table_input(page)
+  for i, value in values {
+    destination[i] = value
+  }
+  input
+}
+
+///|
+extern "js" fn invalid_table(message : String) -> String =
+  #| message => { throw new Error(message); }
+
+///|
+#export_name("isTableAlphabet")
+pub fn is_table_alphabet(labels : Array[String]) -> Bool {
+  @vision.is_table_alphabet(labels)
+}
+
+///|
+#export_name("decodeTable")
+pub fn decode_table(
+  page : @image.ImageData,
+  probabilities : FloatBuffer,
+  coordinates : FloatBuffer,
+  labels : Array[String],
+  texts : FixedArray[String],
+  boxes : FixedArray[FixedArray[Int]],
+) -> String {
+  let layout = @vision.decode_table(
+    borrow_floats(probabilities)[:],
+    borrow_floats(coordinates)[:],
+    labels,
+    width=page.width,
+    height=page.height,
+  ) catch {
+    @vision.InvalidTable(message) => return invalid_table(message)
+  }
+  let words = []
+  for index, text in texts {
+    let rectangle = boxes[index]
+    words.push((text, @ocr.Box::new(rectangle[0], rectangle[1], rectangle[2], rectangle[3])))
+  }
+  layout.with_text(words).to_json().stringify()
+}
+
+///|
 #export_name("decodePage")
 pub fn decode_page(encoded : Bytes) -> @image.ImageData {
   @vision.decode_page(encoded) catch {

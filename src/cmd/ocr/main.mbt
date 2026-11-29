@@ -17,6 +17,7 @@ priv struct ModelOptions {
   rotation : @vision.PageRotation
   words : Bool
   orientation_path : String?
+  table_path : String?
 }
 
 ///|
@@ -73,7 +74,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -88,6 +89,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut words = false
   let mut rotation : @vision.PageRotation? = None
   let mut orientation_path = None
+  let mut table_path = None
   let mut literal = false
   let mut index = 0
   while index < options.length() {
@@ -116,6 +118,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         | "-o"
         | "--batch"
         | "--alphabet-file"
+        | "--table-model"
         | "--orientation-model" => {
           guard options.get(index) is Some(value) && value != "" else {
             raise InvalidUsage("\{option} requires a path")
@@ -126,6 +129,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
             "--batch" if manifest is None => manifest = Some(value)
             "--alphabet-file" if alphabet_path is None =>
               alphabet_path = Some(value)
+            "--table-model" if table_path is None => table_path = Some(value)
             "--orientation-model" if orientation_path is None =>
               orientation_path = Some(value)
             _ => raise InvalidUsage("duplicate option: \{option}")
@@ -183,9 +187,20 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
       }
     }
     guard input is None && option != "" else {
-    raise InvalidUsage("expected one input image or PDF")
+      raise InvalidUsage("expected one input image or PDF")
     }
     input = Some(option)
+  }
+  if table_path is Some(_) &&
+    (
+      manifest is Some(_) ||
+      format is Some(AnnotatedPng) ||
+      orientation_path is Some(_) ||
+      rotation.unwrap_or(Unrotated).degrees() != 0
+    ) {
+    raise InvalidUsage(
+      "--table-model expects an upright table image and JSON output",
+    )
   }
   let request = if manifest is Some(path) {
     guard input is None && format is None && output is None else {
@@ -195,7 +210,11 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     }
     Batch(path)
   } else {
-    let default_format = if words { StructuredJson } else { PlainText }
+    let default_format = if words || table_path is Some(_) {
+      StructuredJson
+    } else {
+      PlainText
+    }
     Single(input.unwrap_or("-"), format.unwrap_or(default_format), output)
   }
   let rotation = rotation.unwrap_or(Unrotated)
@@ -211,6 +230,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     rotation,
     words,
     orientation_path,
+    table_path,
   }
 }
 
@@ -289,7 +309,7 @@ async fn run_model(
       row_layout=rows,
       rotation=options.rotation,
       orientation_path?=options.orientation_path,
-      words=options.words,
+      words=options.words || options.table_path is Some(_),
       recognizer_limit?,
       strip_height?,
     )
@@ -303,9 +323,28 @@ async fn run_model(
           read_encoded_file(path)
         }
         stage("file read")
-        let data = if is_pdf(input) {
+        let data = if options.table_path is Some(model_path) {
+          guard !is_pdf(input) else {
+            raise InvalidUsage("--table-model expects a cropped table image")
+          }
+          let table = @neural.TableEngine::open(
+            runtime_path=runtime,
+            model_path~,
+          )
+          defer (table.close() catch { _ => () })
+          let layout = engine.recognize_table(
+            table,
+            input,
+            detector_limit~,
+            tile_size?,
+            stage~,
+          )
+          @utf8.encode((layout.to_json().stringify() + "\n")[:])
+        } else if is_pdf(input) {
           if format is AnnotatedPng {
-            raise PdfFailure("PDF output supports text and JSON; --png expects an image")
+            raise PdfFailure(
+              "PDF output supports text and JSON; --png expects an image",
+            )
           }
           let pages = recognize_pdf(input, page => {
             engine.recognize(page, detector_limit~, tile_size?, stage~)

@@ -1,0 +1,126 @@
+///|
+/// A reusable SLANet Plus session for images that contain one table.
+pub struct TableEngine {
+  priv runtime : @raw.Runtime
+  priv session : @session.Session
+  priv input : String
+  priv outputs : Array[String]
+  priv alphabet : Array[String]
+}
+
+///|
+pub fn TableEngine::open(
+  runtime_path~ : String,
+  model_path~ : String,
+) -> TableEngine raise {
+  let runtime = @raw.Runtime::load(runtime_path)
+  errdefer (runtime.close() catch { _ => () })
+  let options = @session.SessionOptions::create(runtime)
+  defer (options.close() catch { _ => () })
+  options.set_intra_op_threads(1)
+  options.set_inter_op_threads(1)
+  options.set_graph_optimization_level(@session.All)
+  let session = @session.Session::create(runtime, options, model_path)
+  errdefer (session.close() catch { _ => () })
+  guard session.input_count() == 1 && session.output_count() == 2 else {
+    raise InvalidModel("expected a table model with one input and two outputs")
+  }
+  let alphabet = @vision.parse_alphabet(session.custom_metadata("character"))
+  guard @vision.is_table_alphabet(alphabet) else {
+    raise InvalidModel("expected the SLANet Plus table vocabulary")
+  }
+  {
+    runtime,
+    session,
+    input: session.input_name(0),
+    outputs: [session.output_name(0), session.output_name(1)],
+    alphabet,
+  }
+}
+
+///|
+pub fn TableEngine::close(self : TableEngine) -> Unit raise {
+  defer (self.runtime.close() catch { _ => () })
+  self.session.close()
+}
+
+///|
+/// Return the grid of a cropped table image using upright image coordinates.
+pub fn TableEngine::recognize(
+  self : TableEngine,
+  encoded : Bytes,
+) -> @vision.TableLayout raise {
+  let image = @vision.decode_page(encoded)
+  self.recognize_page(image)
+}
+
+///|
+fn TableEngine::recognize_page(
+  self : TableEngine,
+  image : @image.ImageData,
+) -> @vision.TableLayout raise {
+  let size = @vision.table_input_size.to_int64()
+  let input = @tensor.Tensor::from_f32(
+    self.runtime,
+    [1L, 3L, size, size],
+    @vision.table_input(image),
+  )
+  defer (input.close() catch { _ => () })
+  let outputs = self.session.run([self.input], [input], self.outputs)
+  defer (for output in outputs {
+    output.close() catch {
+      _ => ()
+    }
+  })
+  let first = outputs[0]
+  let second = outputs[1]
+  let (coordinates, scores) = match (first.shape(), second.shape()) {
+    ([1L, steps, 8L], [1L, same, 50L]) if steps == same &&
+      steps > 0L &&
+      steps <= 512L => (first, second)
+    ([1L, steps, 50L], [1L, same, 8L]) if steps == same &&
+      steps > 0L &&
+      steps <= 512L => (second, first)
+    _ => raise InvalidModel("invalid SLANet Plus output shapes")
+  }
+  let probabilities = scores.read_f32()
+  let points = coordinates.read_f32()
+  @vision.decode_table(
+    probabilities[:],
+    points[:],
+    self.alphabet,
+    width=image.width,
+    height=image.height,
+  )
+}
+
+///|
+/// Combine the table layout with OCR text on the same upright image.
+/// Open the OCR engine with `words=true` to assign split lines to adjacent cells.
+pub fn Engine::recognize_table(
+  self : Engine,
+  table : TableEngine,
+  encoded : Bytes,
+  detector_limit~ : Int32 = 960,
+  tile_size? : Int32,
+  stage~ : (String) -> Unit = _ => (),
+) -> @vision.TableLayout raise {
+  if self.rotation.degrees() != 0 || self.orientation is Some(_) {
+    raise InvalidModel("table recognition expects an upright table image")
+  }
+  let image = self.decode_input(encoded, detector_limit, tile_size, stage)
+  let layout = table.recognize_page(image)
+  stage("table structure")
+  let regions = self.recognize_source(image, detector_limit, tile_size, stage)
+  let words = []
+  for region in regions {
+    if region.words is Some(located) && !located.is_empty() {
+      for word in located {
+        words.push((word.text, word.bounds))
+      }
+    } else {
+      words.push((region.text, region.bounds))
+    }
+  }
+  layout.with_text(words)
+}
