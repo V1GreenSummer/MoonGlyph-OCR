@@ -1,0 +1,10 @@
+import {
+  "HuLunTunTao/moon-ort/src/raw",
+  "HuLunTunTao/moon-ort/src/session",
+  "HuLunTunTao/moon-ort/src/tensor",
+  "mizchi/image",
+  "moonbit-ocr/ocr",
+  "moonbit-ocr/ocr/vision",
+}
+
+supported_targets = "native"

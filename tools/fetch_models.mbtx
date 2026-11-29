@@ -1,0 +1,173 @@
+----
+import {
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/x@0.5.7/crypto",
+  "moonbitlang/x@0.5.7/fs",
+}
+----
+
+///|
+suberror ModelInstallError {
+  InvalidDestination(String)
+  ChecksumMismatch(String)
+}
+
+///|
+struct ModelAsset {
+  name : String
+  url : String
+  sha256 : String
+  fallback : String?
+}
+
+///|
+fn rapidocr_asset(name : String, path : String, sha256 : String) -> ModelAsset {
+  {
+    name,
+    url: "https://www.modelscope.cn/api/v1/models/RapidAI/RapidOCR/repo?Revision=v3.10.0&FilePath=" + path,
+    sha256,
+    fallback: Some(
+      "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/" + path,
+    ),
+  }
+}
+
+///|
+fn checksum(path : String) -> String raise {
+  let digest = @crypto.sha256(@fs.read_file_to_bytes(path))
+  let encoded = StringBuilder()
+  let digits = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+  ]
+  for byte in digest {
+    let value = byte.to_int()
+    encoded.write_char(digits[value >> 4])
+    encoded.write_char(digits[value & 15])
+  }
+  encoded.to_string()
+}
+
+///|
+fn ModelAsset::verify(self : ModelAsset, path : String) -> Unit raise {
+  if checksum(path) != self.sha256 {
+    raise ChecksumMismatch(path)
+  }
+}
+
+///|
+async fn ModelAsset::download(self : ModelAsset, temporary : String, url : String) -> Unit {
+  ignore(
+    @process.run(
+      "curl",
+      [
+        "--fail", "--silent", "--show-error", "--location", "--retry", "1", "--connect-timeout",
+        "10", "--max-time", "90", "--output", temporary, url,
+      ],
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+  self.verify(temporary)
+}
+
+///|
+async fn ModelAsset::install(self : ModelAsset, directory : String) -> Unit {
+  let target = directory + "/" + self.name
+  if @fs.path_exists(target) {
+    self.verify(target)
+    println(target)
+    return
+  }
+  let result = @process.run(
+    "mktemp",
+    [directory + "/.moonbit-ocr-model.XXXXXX"],
+    stdout=Collect,
+    accepted_exit_code=code => code == 0,
+  )
+  let temporary = result.stdout_text().trim().to_owned()
+  defer (if @fs.path_exists(temporary) {
+    @fs.remove_file(temporary) catch {
+      _ => ()
+    }
+  })
+  try {
+    self.download(temporary, self.url)
+  } catch {
+    error =>
+      match self.fallback {
+        Some(url) => self.download(temporary, url)
+        None => raise error
+      }
+  }
+  ignore(
+    @process.run(
+      "mv",
+      ["-n", "--", temporary, target],
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+  self.verify(target)
+  println(target)
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args.get(1) is Some(directory) && directory != "" else {
+    raise InvalidDestination(
+      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian]",
+    )
+  }
+  let mut orientation = false
+  let mut east_asian = false
+  for option in args[2:] {
+    match option {
+      "--with-orientation" => orientation = true
+      "--with-east-asian" => east_asian = true
+      _ => raise InvalidDestination("unknown model option: " + option)
+    }
+  }
+  if !@fs.path_exists(directory) {
+    @fs.create_dir(directory)
+  }
+  if !@fs.is_dir(directory) {
+    raise InvalidDestination(directory)
+  }
+  let assets : Array[ModelAsset] = [
+    rapidocr_asset(
+      "PP-OCRv6_det_tiny.onnx",
+      "onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx",
+      "f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5",
+    ),
+    rapidocr_asset(
+      "PP-OCRv6_rec_tiny.onnx",
+      "onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx",
+      "e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b",
+    ),
+  ]
+  if orientation {
+    assets.push({
+      name: "PP-LCNet_x1_0_doc_ori.onnx",
+      url: "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/b4a8e80671e651d8a7a231cb781b4bc9a938c263/inference.onnx?download=true",
+      sha256: "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
+      fallback: None,
+    })
+  }
+  if east_asian {
+    assets.push(rapidocr_asset(
+      "ch_PP-OCRv5_rec_mobile.onnx",
+      "onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx",
+      "5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5",
+    ))
+    assets.push(rapidocr_asset(
+      "korean_PP-OCRv5_rec_mobile.onnx",
+      "onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx",
+      "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b",
+    ))
+  }
+  for asset in assets {
+    asset.install(directory)
+  }
+}

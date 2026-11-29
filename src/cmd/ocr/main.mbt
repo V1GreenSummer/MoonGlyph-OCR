@@ -1,0 +1,448 @@
+///|
+extern "C" fn exit_process(code : Int32) -> Unit = "exit"
+
+///|
+priv enum ModelRequest {
+  Single(String, OutputFormat, String?)
+  Batch(String)
+}
+
+///|
+priv struct ModelOptions {
+  request : ModelRequest
+  preset : Preset?
+  alphabet_path : String?
+  allowed_chars : String?
+  beam_search : Bool
+  rotation : @vision.PageRotation
+  words : Bool
+  orientation_path : String?
+}
+
+///|
+priv enum Preset {
+  Fast
+  Document
+}
+
+///|
+priv enum OutputFormat {
+  PlainText
+  StructuredJson
+  AnnotatedPng
+}
+
+///|
+priv suberror CliError {
+  InvalidBatch(String)
+  InvalidUsage(String)
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  match args {
+    [_, "--help"] | [_, "--model", _, _, _, "--help"] => println(usage)
+    [_, "--model", runtime, detector, recognizer, ..] =>
+      try {
+        let options = parse_model_args(args[5:])
+        run_model(runtime, detector, recognizer, options)
+      } catch {
+        InvalidUsage(message) => {
+          eprintln(message)
+          eprintln(usage)
+          exit_process(2)
+        }
+        error => {
+          eprintln("OCR failed: \{error}")
+          exit_process(1)
+        }
+      }
+    [_, "--model", ..] => {
+      eprintln(usage)
+      exit_process(2)
+    }
+    [_, path] => run(path, false)
+    [_, path, "--json"] => run(path, true)
+    _ => {
+      eprintln(usage)
+      exit_process(2)
+    }
+  }
+}
+
+///|
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nNeural input defaults to stdin. Batch writes JSON lines to stdout."
+
+///|
+fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
+  let mut input = None
+  let mut manifest = None
+  let mut format = None
+  let mut preset : Preset? = None
+  let mut output = None
+  let mut alphabet_path = None
+  let mut allowed_chars = None
+  let mut beam_search = false
+  let mut words = false
+  let mut rotation : @vision.PageRotation? = None
+  let mut orientation_path = None
+  let mut literal = false
+  let mut index = 0
+  while index < options.length() {
+    let option = options[index]
+    index += 1
+    if !literal {
+      match option {
+        "--" => {
+          literal = true
+          continue
+        }
+        "--json" | "-j" | "--png" | "-p" => {
+          guard format is None else {
+            raise InvalidUsage("select one output format")
+          }
+          format = Some(
+            if option == "--json" || option == "-j" {
+              StructuredJson
+            } else {
+              AnnotatedPng
+            },
+          )
+          continue
+        }
+        "--output"
+        | "-o"
+        | "--batch"
+        | "--alphabet-file"
+        | "--orientation-model" => {
+          guard options.get(index) is Some(value) && value != "" else {
+            raise InvalidUsage("\{option} requires a path")
+          }
+          index += 1
+          match option {
+            "--output" | "-o" if output is None => output = Some(value)
+            "--batch" if manifest is None => manifest = Some(value)
+            "--alphabet-file" if alphabet_path is None =>
+              alphabet_path = Some(value)
+            "--orientation-model" if orientation_path is None =>
+              orientation_path = Some(value)
+            _ => raise InvalidUsage("duplicate option: \{option}")
+          }
+          continue
+        }
+        "--allowed-chars" => {
+          guard options.get(index) is Some(value) && allowed_chars is None else {
+            raise InvalidUsage("--allowed-chars requires one character set")
+          }
+          index += 1
+          allowed_chars = Some(value)
+          continue
+        }
+        "--beam" => {
+          beam_search = true
+          continue
+        }
+        "--preset" => {
+          guard preset is None else {
+            raise InvalidUsage("duplicate option: --preset")
+          }
+          let name : Preset = match options.get(index) {
+            Some("fast") => Fast
+            Some("document") => Document
+            _ => raise InvalidUsage("--preset requires fast or document")
+          }
+          preset = Some(name)
+          index += 1
+          continue
+        }
+        "--words" => {
+          words = true
+          continue
+        }
+        "--rotate" => {
+          guard rotation is None else {
+            raise InvalidUsage("duplicate option: --rotate")
+          }
+          let parsed : @vision.PageRotation = match options.get(index) {
+            Some("0") => Unrotated
+            Some("90") => Clockwise
+            Some("180") => HalfTurn
+            Some("270") => Counterclockwise
+            _ => raise InvalidUsage("--rotate requires 0, 90, 180, or 270")
+          }
+          rotation = Some(parsed)
+          index += 1
+          continue
+        }
+        _ if option != "-" && option.has_prefix("-") =>
+          raise InvalidUsage("unknown option: \{option}")
+        _ => ()
+      }
+    }
+    guard input is None && option != "" else {
+      raise InvalidUsage("expected one input image")
+    }
+    input = Some(option)
+  }
+  let request = if manifest is Some(path) {
+    guard input is None && format is None && output is None else {
+      raise InvalidUsage(
+        "--batch takes a manifest and writes JSON lines to stdout",
+      )
+    }
+    Batch(path)
+  } else {
+    let default_format = if words { StructuredJson } else { PlainText }
+    Single(input.unwrap_or("-"), format.unwrap_or(default_format), output)
+  }
+  let rotation = rotation.unwrap_or(Unrotated)
+  if orientation_path is Some(_) && rotation.degrees() != 0 {
+    raise InvalidUsage("use either --rotate or --orientation-model")
+  }
+  {
+    request,
+    preset,
+    alphabet_path,
+    allowed_chars,
+    beam_search,
+    rotation,
+    words,
+    orientation_path,
+  }
+}
+
+///|
+async fn run_model(
+  runtime : String,
+  detector : String,
+  recognizer : String,
+  options : ModelOptions,
+) -> Unit {
+  let success = try {
+    let profile = @env.get_env_var("MOONBIT_OCR_PROFILE") == Some("1")
+    let centered = @env.get_env_var("MOONBIT_OCR_DETECTOR_CENTERED") == Some("1")
+    let preset = match options.preset {
+      Some(value) => Some(value)
+      None =>
+        match @env.get_env_var("MOONBIT_OCR_PRESET") {
+          Some("document") => Some(Document)
+          Some("fast") => Some(Fast)
+          None => None
+          Some(_) => raise InvalidUsage("MOONBIT_OCR_PRESET requires fast or document")
+        }
+    }
+    let document = preset is Some(Document)
+    let detector_limit = match @env.get_env_var("MOONBIT_OCR_DETECTOR_LIMIT") {
+      Some(value) => @string.parse_int(value)
+      None if document => 1792
+      None if centered || preset is Some(Fast) => 768
+      None => 960
+    }
+    let recognizer_limit = match
+      @env.get_env_var("MOONBIT_OCR_RECOGNIZER_LIMIT") {
+      Some(value) => Some(@string.parse_int(value))
+      None if document => Some(1280)
+      None => None
+    }
+    let tile_size = match @env.get_env_var("MOONBIT_OCR_TILE_SIZE") {
+      Some(value) => Some(@string.parse_int(value))
+      None => None
+    }
+    let strip_height = match @env.get_env_var("MOONBIT_OCR_STRIP_HEIGHT") {
+      Some("0") => None
+      Some(value) => Some(@string.parse_int(value))
+      None if document && tile_size is None => Some(320)
+      None => None
+    }
+    let section_layout = match @env.get_env_var("MOONBIT_OCR_SECTION_LAYOUT") {
+      Some(value) => value == "1"
+      None => document
+    }
+    let mut previous = @env.now()
+    fn stage(name : String) -> Unit {
+      if profile {
+        let now = @env.now()
+        eprintln("\{name}: \{now - now.min(previous)} ms")
+        previous = now
+      }
+    }
+    let alphabet = match options.alphabet_path {
+      Some(path) => Some(@fs.read_file_to_string(path))
+      None => None
+    }
+    let engine = @neural.Engine::open(
+      runtime_path=runtime,
+      detector_path=detector,
+      recognizer_path=recognizer,
+      alphabet?,
+      allowed_chars?=options.allowed_chars,
+      beam_search=options.beam_search,
+      centered_detector=centered,
+      anchor_layout=@env.get_env_var("MOONBIT_OCR_TILE_LAYOUT") ==
+        Some("anchored"),
+      section_layout~,
+      rotation=options.rotation,
+      orientation_path?=options.orientation_path,
+      words=options.words,
+      recognizer_limit?,
+      strip_height?,
+    )
+    defer (engine.close() catch { _ => () })
+    stage("model load")
+    match options.request {
+      Single(path, format, output) => {
+        let input = if path == "-" {
+          read_encoded(@stdio.stdin)
+        } else {
+          read_encoded_file(path)
+        }
+        stage("file read")
+        let data = match format {
+          AnnotatedPng =>
+            engine.recognize_annotated(
+              input,
+              detector_limit~,
+              tile_size?,
+              stage~,
+            )
+          StructuredJson => {
+            let regions = engine.recognize(
+              input,
+              detector_limit~,
+              tile_size?,
+              stage~,
+            )
+            @utf8.encode((regions_json(regions).stringify() + "\n")[:])
+          }
+          PlainText => {
+            let regions = engine.recognize(
+              input,
+              detector_limit~,
+              tile_size?,
+              stage~,
+            )
+            let builder = StringBuilder()
+            for region in regions {
+              builder.write_string(region.text)
+              builder.write_char('\n')
+            }
+            @utf8.encode(builder.to_string()[:])
+          }
+        }
+        match output {
+          Some(path) if path != "-" => @fs.write_bytes_to_file(path, data)
+          _ => @stdio.stdout.write(data[:])
+        }
+        true
+      }
+      Batch(manifest) =>
+        run_batch(engine, manifest, detector_limit, tile_size, stage)
+    }
+  } catch {
+    InvalidBatch(message) => {
+      eprintln("OCR failed: \{message}")
+      false
+    }
+    error => {
+      eprintln("OCR failed: \{error}")
+      false
+    }
+  }
+  if !success {
+    exit_process(1)
+  }
+}
+
+///|
+async fn[R : @io.BinaryReader] read_encoded(reader : R) -> Bytes {
+  let data = Buffer()
+  while reader.read() is Some(chunk) {
+    @vision.check_encoded_image_size(data.length() + chunk.length())
+    data.write_bytesview(chunk[:])
+  }
+  data.to_bytes()
+}
+
+///|
+async fn read_encoded_file(path : String) -> Bytes {
+  let file = @async_fs.open(path[:], mode=ReadOnly)
+  defer file.close()
+  read_encoded(file)
+}
+
+///|
+async fn recognize_file(
+  engine : @neural.Engine,
+  path : String,
+  detector_limit : Int32,
+  tile_size : Int32?,
+  stage : (String) -> Unit,
+) -> Array[@neural.TextRegion] {
+  let bytes = read_encoded_file(path)
+  stage("file read")
+  engine.recognize(bytes, detector_limit~, tile_size?, stage~)
+}
+
+///|
+fn regions_json(regions : Array[@neural.TextRegion]) -> Json {
+  Json::array(regions.map(region => region.to_json()))
+}
+
+///|
+async fn run_batch(
+  engine : @neural.Engine,
+  manifest : String,
+  detector_limit : Int32,
+  tile_size : Int32?,
+  stage : (String) -> Unit,
+) -> Bool {
+  guard @json.parse(@fs.read_file_to_string(manifest)) is Array(entries) &&
+    !entries.is_empty() else {
+    raise InvalidBatch("expected a nonempty JSON array of image paths")
+  }
+  let paths : Array[String] = []
+  for entry in entries {
+    guard entry is String(path) && path != "" else {
+      raise InvalidBatch("image paths must be nonempty strings")
+    }
+    paths.push(path)
+  }
+  let mut success = true
+  for path in paths {
+    let image = ToJson::to_json(path)
+    let record : Json = {
+      "image": image,
+      "regions": regions_json(
+        recognize_file(engine, path, detector_limit, tile_size, stage),
+      ),
+    } catch {
+      error => {
+        success = false
+        { "image": image, "error": ToJson::to_json(error.to_string()) }
+      }
+    }
+    println(record.stringify())
+  }
+  success
+}
+
+///|
+async fn run(path : String, json : Bool) -> Unit {
+  try {
+    let image = @pipeline.Image::from_pbm(@utf8.decode(read_encoded_file(path)[:]))
+    let lines = @pipeline.recognize(image, @pipeline.digit_templates())
+    if json {
+      println(Json::array(lines.map(line => line.to_json())).stringify())
+    } else {
+      for line in lines {
+        println(line.text)
+      }
+    }
+  } catch {
+    error => {
+      eprintln("OCR failed: \{error}")
+      exit_process(1)
+    }
+  }
+}

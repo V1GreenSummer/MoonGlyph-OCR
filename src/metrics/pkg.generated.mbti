@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-ocr/ocr/metrics"
+
+import {
+  "moonbit-ocr/ocr",
+}
+
+// Values
+pub fn character_edits(String, String) -> Int32
+
+pub fn compare_layout_order(ArrayView[@ocr.Box], ArrayView[@ocr.Box], ArrayView[@ocr.Box], first_compatible? : (Int32, Int32) -> Bool, second_compatible? : (Int32, Int32) -> Bool) -> LayoutComparison
+
+pub fn score_layout(ArrayView[@ocr.Box], ArrayView[@ocr.Box], compatible? : (Int32, Int32) -> Bool) -> LayoutScore
+
+pub fn word_bag_edits(ArrayView[String], ArrayView[String]) -> Int32
+
+// Errors
+
+// Types and methods
+pub struct LayoutComparison {
+  first : LayoutScore
+  second : LayoutScore
+  shared_pairs : Int64
+  first_shared_ordered : Int64
+  second_shared_ordered : Int64
+}
+
+pub struct LayoutScore {
+  references : Int32
+  predictions : Int32
+  matches : Int32
+  ordered_pairs : Int64
+  matched_pairs : Int64
+}
+
+// Type aliases
+
+// Traits

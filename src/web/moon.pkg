@@ -1,0 +1,9 @@
+import {
+  "mizchi/image",
+  "moonbit-ocr/ocr",
+  "moonbit-ocr/ocr/vision",
+}
+
+pkgtype(kind: "foreign_library")
+
+supported_targets = "js"

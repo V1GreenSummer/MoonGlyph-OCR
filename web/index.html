@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonBitOCR</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+  body { margin: 3rem auto; max-width: 48rem; padding: 0 1rem; }
+  h1 { line-height: 1.15; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+  label { display: grid; gap: .25rem; }
+  button, select, input { font: inherit; }
+  textarea { box-sizing: border-box; display: block; width: 100%; min-height: 15rem; font: inherit; }
+</style>
+<main>
+  <h1>MoonBitOCR</h1>
+  <p>Extract text from an image locally in this browser.</p>
+  <form>
+    <label>Image <input name="image" type="file" accept="image/*" required></label>
+    <label>Preset
+      <select name="preset"><option value="document">Document</option><option value="fast">Fast</option></select>
+    </label>
+    <button type="submit">Recognize</button>
+  </form>
+  <p id="status" role="status"></p>
+  <label>Recognized text <textarea readonly></textarea></label>
+</main>
+<script type="module" src="./demo.mjs"></script>
+</html>

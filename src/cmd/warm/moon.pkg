@@ -1,0 +1,16 @@
+import {
+  "moonbit-ocr/ocr/neural",
+  "moonbit-ocr/ocr/vision",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "native"
+
+options(
+  "native-stub": [ "clock.c" ],
+)

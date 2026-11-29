@@ -1,0 +1,100 @@
+# 发行验收
+
+以下对照使用 MoonBit 1.0.0-rc1、Intel Core Ultra 9 285K 和 Linux x86-64。原生和浏览器的发布入口默认使用文档预设。快速预设作为速度与质量的独立配置列出。Ocrs 使用提交 `548732120c391e9e48560aa73b670815a9064678` 和原项目默认模型。当前结果比较完整产品栈，双方的推理后端和模型不同。 [历史基准与 Ocrs 权重摘要](README.md)
+
+## 独立英文文档
+
+从 ADIP-DocLayNet-English 的固定 test 修订版按预先固定的等距偏移抽取候选页，保留有 JSON 文本块的样本，并按原始 PDF 文件名只取第一张。实际计分为 16 份不同源文档、五类页面，包括手册、法规、财务报告、专利和论文。冻结两个预设后才读取这套数据的 OCR 标注，实际样本属于数字文档栅格化页面，未覆盖拍摄畸变。 [数据集](https://huggingface.co/datasets/ADIP-QCRI/ADIP-DocLayNet-English)
+
+| 16 页指标 | 快速预设 | 文档预设 | Ocrs |
+| --- | ---: | ---: | ---: |
+| 整页字符错误率 | 35.33% | 22.35% | 41.13% |
+| 每页字符错误率中位数 | 24.46% | 12.57% | 36.27% |
+| 字符错误率 ≤10% 的页数 | 4 | 8 | 2 |
+| 无文本输出的页数 | 0 | 0 | 0 |
+| 位置覆盖的标注文本块 / 271 | 257 | 260 | 261 |
+| 各自覆盖范围内无可计顺序对的页数 | 1 | 1 | 1 |
+| 共同覆盖的块对中顺序正确 / 2,547 | 2,461 | 2,472 | 2,170 |
+
+文本块覆盖以预测词框中心落入标注块计数，重叠时优先面积较小的块。以各块内预测词序号的中位数确定其输出顺序。双方均含足够信息的块对指标本次取三种配置共同覆盖的 252 块，来自 15 页。按位置覆盖的块可能含有识别错误，整页字符错误率另行衡量文字和顺序的合计差异。
+
+选定文档预设作为发行默认后，用一组不同偏移重新抽样，排除首批的源 PDF，再跑最终归档的默认入口。确认集为 12 个独立源 PDF，三种配置依次得到 **19.40%、15.43%、44.62%** 的整页字符错误率，每页中位数依次为 **15.44%、7.56%、40.68%**。共同覆盖的 1,039 个块对中顺序正确数为 1,019、1,039、780。12 页都有可计块对。
+
+## 真正的冷请求
+
+每个类别取上述独立样本的第一张，共五张，在同一逻辑核轮换顺序执行。原生每图 5 次，计时从启动 CLI 到收完输出，含模型加载、读图、解码和推理。Chromium 每图 3 次，每次新启无缓存浏览器上下文，从加载脚本开始，到拿到首次文本。计时含模型及图片的本地 HTTP 获取和图片解码。浏览器进程启动、空页面导航和公网带宽均在计时窗口之外。
+
+| 指标 | 快速预设 | 文档预设 | Ocrs |
+| --- | ---: | ---: | ---: |
+| 原生逐图 p50 之和 | 2.155 s | 3.163 s | 12.053 s |
+| 原生跨请求 RSS 范围 | 126,532–137,948 KiB | 90,008–118,540 KiB | 169,460–351,896 KiB |
+| Chromium 运行时和模型加载中位数 | 221 ms | 223 ms | 195 ms |
+| Chromium 逐图 p50 之和 | 7.951 s | 11.023 s | 25.731 s |
+
+本表只反映一个设备和五张图片。前一轮同口径的文档预设与 Ocrs 在原生为 3.030 和 11.583 秒，在 Chromium 为 10.546 和 25.426 秒。旧 RDTAG 暖批次的最小 RSS 差距约 0.9%，同批不同轮次的结果有交叉，保留为单机观测。 [RDTAG 暖运行历史](README.md#rdtag-文档阅读顺序)
+
+## HierText 全量回归
+
+在发行归档中的 CLI 用两种预设跑完全部 1,634 张图。Ocrs 为相同清单和固定模型的存档输出。全量包含工程调优用过的页，按标注数组拼接参考文本。HierText 文档明确指出行列表可能偏离实际阅读顺序。下表按 NFC 和空白归一化，单字符规范化与旧报告有细微差别。 [HierText 标注说明](https://github.com/google-research-datasets/hiertext#annotations)
+
+| 指标 | 快速预设 | 文档预设 | Ocrs |
+| --- | ---: | ---: | ---: |
+| 字符错误率 | 69.22% | 64.13% | 69.05% |
+| 每页字符错误率中位数 | 72.91% | 68.51% | 72.48% |
+| 字符错误率 ≤10% 的页数 | 11 | 14 | 1 |
+| 无文本输出的页数 | 38 | 7 | 0 |
+| 文本和位置均正确的词 / 158,417 | 59,477 | 80,582 | 65,863 |
+| 文本和位置均正确的词召回率 | 37.54% | 50.87% | 41.58% |
+
+历史 RDTAG 第二批的 99.72% 对 97.57% 只计双方正确定位加识别的 619 / 8,050 个词。23 / 30 页有可计词对，最大三页占约 62.1%。两批 RDTAG 的源书刊重叠，适合作为版面回归。 [词框与阅读顺序历史](README.md#rdtag-文档阅读顺序)
+
+## 真实中日韩文档
+
+中、日文使用 XFUND v1.0 的验证表单各 25 页。韩文使用 KoOCR-Bench v2 中韩国政府公报和 KDI 报告，每一来源取一页，再按 ID 排序抽取 31 页。三个子集有 18、15 和 17 页的参考文本同时含 ASCII 字母。英语和对应语言包一同用于 Tesseract 5.5.5 的全页自动分割模式 `--psm 3`。MoonBitOCR 用文档预设、完整 ORT 1.30.0 和语言对应的 PP-OCRv5 识别模型。 [XFUND](https://github.com/doc-analysis/XFUND/releases/tag/v1.0) · [KoOCR-Bench v2](https://huggingface.co/datasets/schift-io/koocr-bench-v2) · [Tesseract 语种权重](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+
+| 语料 | MoonBitOCR CER | Tesseract CER | MoonBitOCR 字符覆盖 | Tesseract 字符覆盖 |
+| --- | ---: | ---: | ---: | ---: |
+| XFUND 中文 25 页 | 62.46% | 56.63% | 93.99% | 83.98% |
+| XFUND 日文 25 页 | 37.97% | 44.35% | 91.11% | 87.05% |
+| KoOCR-Bench 韩文 31 页 | 42.09% | 44.38% | 97.64% | 79.56% |
+
+XFUND 的整页参考按标注字段顺序拼接，字段顺序可能与视觉上的阅读顺序不同。字符覆盖忽略空白和先后顺序，以同一页内相同字符的最小出现次数计数，可能把错位或落在别处的字符计入。整页中文转录在这组表单上仍由 Tesseract 领先，三组均有较大绝对错误率。语言权重由调用方按已知语种选择，未验证自动识别语种。
+
+## 复跑
+
+在干净工作区使用固定 MoonBit 工具链，按发行检查流程安装已固定的 npm 与 Python 依赖，验证至少一张真实推理图片和坏输入处理。检查流程构建完整 ONNX Runtime 发行包，包含项目和第三方许可及 SHA-256 清单。可单独利用原生和 Web 打包脚本把 [历史基准所述的精简运行时](README.md#linux-精简推理库) 和对应的 ORT 权重放入更小的归档。
+
+```sh
+python -m pip install 'onnxruntime==1.30.0' 'onnx==1.23.2' 'Pillow==12.2.0' 'rapidfuzz==3.14.3'
+npm install --prefix .assets/ci --save-exact onnxruntime-web@1.30.0 playwright-core@1.65.1
+node .assets/ci/node_modules/playwright-core/cli.js install chromium
+sh tools/check_release.sh .assets/ci
+
+python benchmarks/independent_pages.py en .assets/release-en
+python benchmarks/independent_pages.py en .assets/release-en-confirm \
+  --exclude-english .assets/release-en/cases.json
+python benchmarks/independent_pages.py ko .assets/release-ko
+# 将 XFUND 的 zh.val.json / zh.val.zip 和 ja.val.json / ja.val.zip 放入 .assets/xfund
+python benchmarks/independent_pages.py zh .assets/release-zh --xfund .assets/xfund
+python benchmarks/independent_pages.py ja .assets/release-ja --xfund .assets/xfund
+
+NATIVE=.assets/ci/native-package/moonbitocr-linux-x86_64/moonbitocr
+"$NATIVE" --words --batch .assets/release-en/paths.json > moon-document.ndjson
+"$NATIVE" --preset fast --words --batch .assets/release-en/paths.json > moon-fast.ndjson
+env RTEN_NUM_THREADS=1 RAYON_NUM_THREADS=1 OCR_BENCH_LAYOUT=1 OCR_BENCH_WORDS=1 \
+  /path/to/ocrs_warm /path/to/ocrs-det.onnx /path/to/ocrs-rec.onnx \
+  .assets/release-en/cases.json 1 > ocrs.ndjson
+python benchmarks/release_scores.py .assets/release-en/cases.json \
+  document=moon-document.ndjson fast=moon-fast.ndjson ocrs=ocrs.ndjson
+```
+
+用 `benchmarks/native_cold.py` 和 `benchmarks/web_cold.mjs` 复跑冷请求，传给两个工具的清单均取英文清单每类第一项。主表计时使用当轮精简发行包。语言对照在完整 Runtime 上使用 `tools/fetch_models.mbtx --with-east-asian` 获取的权重，CLI 参数为 `--model RUNTIME DETECTOR RECOGNIZER --preset document --words --batch paths.json`。装好对应的 Tesseract 语种包后，用 `benchmarks/tesseract_baseline.py` 生成基线日志，再把两个日志传给 `release_scores.py`。
+
+项目以 GitHub Actions 工作流记录这些常规发行检查。精简包仍需要单独构建对应的精简运行时。Linux 精简包当前的最低要求为 `GLIBC_2.38` 和 `GLIBCXX_3.4.31`，完整运行时包为 `GLIBC_2.34` 和 `GLIBCXX_3.4.22`。完整包已在 Debian 12 容器中实际识别图片。
+
+| 归档，MiB | 精简运行时 | 完整运行时 |
+| --- | ---: | ---: |
+| Linux x86-64 | 7.72 | 16.77 |
+| 浏览器 | 6.50 | 9.22 |
+
+干净检出已跑通三套各 44 项测试、从空目录下载权重和完整运行时发行检查。模型服务的备用下载路径也通过故障注入和权重摘要校验。构建命令故障注入分别覆盖非零退出的编译、WASM 优化和原生补丁。发行检查还验证超限 GIF、64 MiB 以上的编码输入、批次内单页失败后的继续处理，以及浏览器从本地归档识别。精简浏览器包在 Chromium、Firefox 和 WebKit 验证。以同一批编译产物重复打包，两个精简归档的 SHA-256 均一致。不同检出路径重新编译所得的完整归档具有不同摘要。

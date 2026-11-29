@@ -1,0 +1,92 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/x@0.5.7/fs",
+}
+----
+
+///|
+suberror BuildError {
+  InvalidDestination(String)
+  MissingBinary(String)
+}
+
+///|
+async fn run(program : String, args : ArrayView[String], cwd~ : String) -> Unit {
+  ignore(
+    @process.run(
+      program[:],
+      args,
+      cwd=cwd[:],
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, destination] &&
+    destination != "" &&
+    @env.current_dir() is Some(root) else {
+    raise InvalidDestination(
+      "Usage: moon run --target native tools/build_compact.mbtx NEW_DIRECTORY",
+    )
+  }
+  guard @fs.is_file("moon.mod") &&
+    @fs.is_file("tools/moon-ort-0.1.1-compact.patch") else {
+    raise InvalidDestination("run from the MoonBitOCR project root")
+  }
+  let output = if destination.has_prefix("/") {
+    destination
+  } else {
+    root + "/" + destination
+  }
+  if @fs.path_exists(output) {
+    raise InvalidDestination("destination already exists: \{output}")
+  }
+  run("moon", ["check", "--target", "native", "--deny-warn"], cwd=root)
+  @fs.create_dir(output)
+  errdefer @async.protect_from_cancel(async fn() {
+    try {
+      run("rm", ["-rf", "--", output], cwd=root)
+    } catch {
+      _ => ()
+    }
+  })
+  @fs.create_dir(output + "/app")
+  run(
+    "cp",
+    ["-a", "--", root + "/moon.mod", root + "/src", output + "/app/"],
+    cwd=root,
+  )
+  run(
+    "cp",
+    ["-a", "--", root + "/.mooncakes/HuLunTunTao/moon-ort", output + "/ort"],
+    cwd=root,
+  )
+  run(
+    "patch",
+    [
+      "--batch",
+      "--forward",
+      "-p1",
+      "-i",
+      root + "/tools/moon-ort-0.1.1-compact.patch",
+    ],
+    cwd=output + "/ort",
+  )
+  @fs.write_string_to_file(
+    output + "/moon.work",
+    "members = [\"./app\", \"./ort\"]\n",
+  )
+  run("moon", ["build", "--release", "--target", "native"], cwd=output + "/app")
+  let executable = output + "/_build/native/release/build/moonbit-ocr/ocr/cmd/ocr/ocr.exe"
+  if !@fs.is_file(executable) {
+    raise MissingBinary(executable)
+  }
+  println(executable)
+}

@@ -1,0 +1,114 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/x@0.5.7/fs",
+}
+----
+
+///|
+suberror WebBundleError {
+  InvalidArguments(String)
+  MissingAsset(String)
+}
+
+///|
+async fn main {
+  let (runtime_dist, output, optimize) = match @env.args() {
+    [_, runtime_dist, output] => (runtime_dist, output, false)
+    [_, runtime_dist, output, "--optimize-size"] => (runtime_dist, output, true)
+    _ =>
+      raise InvalidArguments(
+        "Usage: moon run --target native tools/build_web.mbtx ONNXRUNTIME_WEB_DIST NEW_DIRECTORY [--optimize-size]",
+      )
+  }
+  if runtime_dist == "" || output == "" {
+    raise InvalidArguments("runtime and destination paths must be nonempty")
+  }
+  if @fs.path_exists(output) {
+    raise InvalidArguments("destination already exists: \{output}")
+  }
+  let runtime_files = [
+    "ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
+  ]
+  for name in runtime_files {
+    let path = runtime_dist + "/" + name
+    if !@fs.path_exists(path) || !@fs.is_file(path) {
+      raise MissingAsset(path)
+    }
+  }
+  for path in ["moon.mod", "web/ocr.mjs", "web/onnx-metadata.mjs"] {
+    if !@fs.path_exists(path) || !@fs.is_file(path) {
+      raise MissingAsset(path)
+    }
+  }
+  let temporary = @process.run(
+    "mktemp",
+    ["-d", "--", output + ".tmp.XXXXXXXX"],
+    stdout=Collect,
+    accepted_exit_code=code => code == 0,
+  )
+  let stage = temporary.stdout_text().trim().to_owned()
+  defer @async.protect_from_cancel(async fn() {
+    try {
+      ignore(@process.run("rm", ["-rf", "--", stage]))
+    } catch {
+      _ => ()
+    }
+  })
+  let bundle = stage + "/bundle"
+  @fs.create_dir(bundle)
+  ignore(
+    @process.run(
+      "moon",
+      [
+        "build", "src/web", "--target", "js", "--release", "--deny-warn",
+        "--target-dir", stage + "/target",
+      ],
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+  let files = [
+    (stage + "/target/js/release/build/web/web.js", "vision.mjs"),
+    ("web/ocr.mjs", "ocr.mjs"),
+    ("web/onnx-metadata.mjs", "onnx-metadata.mjs"),
+  ]
+  for (source, name) in files {
+    @fs.write_bytes_to_file(bundle + "/" + name, @fs.read_file_to_bytes(source))
+  }
+  for name in runtime_files {
+    let source = runtime_dist + "/" + name
+    let target = bundle + "/" + name
+    if optimize && name.has_suffix(".wasm") {
+      ignore(
+        @process.run(
+          "moon-wasm-opt",
+          ["--all-features", "-Oz", source, "-o", target],
+          stdout=Inherit,
+          stderr=Inherit,
+          accepted_exit_code=code => code == 0,
+        ),
+      )
+    } else {
+      @fs.write_bytes_to_file(target, @fs.read_file_to_bytes(source))
+    }
+    if !@fs.is_file(target) || @fs.read_file_to_bytes(target).length() == 0 {
+      raise MissingAsset(target)
+    }
+  }
+  ignore(
+    @process.run(
+      "mv",
+      ["-T", "--no-clobber", "--", bundle, output],
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
+  if @fs.path_exists(bundle) {
+    raise InvalidArguments("destination already exists: \{output}")
+  }
+  println(output)
+}

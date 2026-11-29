@@ -1,0 +1,75 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/x@0.5.7/fs",
+}
+----
+
+///|
+suberror ManifestError {
+  InvalidInput(String)
+}
+
+///|
+fn main raise {
+  guard @env.args() is [_, annotations_path, image_dir] else {
+    raise InvalidInput(
+      "Usage: moon run benchmarks/hiertext_manifest.mbtx ANNOTATIONS.json IMAGE_DIR",
+    )
+  }
+  let image_paths : Map[String, String] = Map([])
+  for name in @fs.read_dir(image_dir) {
+    if name.strip_suffix(".jpg") is Some(id) {
+      let path = image_dir + "/" + name
+      let bytes = @fs.read_file_to_bytes(path)
+      // A prefix of the archive can end inside a JPEG.
+      if bytes.length() >= 2 &&
+        bytes[bytes.length() - 2] == 0xff &&
+        bytes[bytes.length() - 1] == 0xd9 {
+        image_paths[id.to_owned()] = path
+      }
+    }
+  }
+  guard @json.parse(@fs.read_file_to_string(annotations_path))
+    is { "annotations": Array(annotations), .. } else {
+    raise InvalidInput("expected a HierText annotations array")
+  }
+  let cases : Array[Json] = []
+  for document in annotations {
+    guard document
+      is { "image_id": String(id), "paragraphs": Array(paragraphs), .. } else {
+      continue
+    }
+    guard image_paths.get(id) is Some(image) else { continue }
+    let lines : Array[String] = []
+    let layout : Array[Json] = []
+    for paragraph in paragraphs {
+      guard paragraph is { "lines": Array(regions), .. } else { continue }
+      for region in regions {
+        if region
+          is {
+            "legible": True,
+            "text": String(text),
+            "vertices": Array(vertices),
+            ..
+          } &&
+          text != "" {
+          lines.push(text)
+          layout.push({ "vertices": Json::array(vertices) })
+        }
+      }
+    }
+    if !lines.is_empty() {
+      cases.push({
+        "image": ToJson::to_json(image),
+        "reference": ToJson::to_json(lines.join("\n")),
+        "lines": Json::array(layout),
+      })
+    }
+  }
+  if cases.is_empty() {
+    raise InvalidInput("no complete images with legible annotations")
+  }
+  println(Json::array(cases).stringify())
+}

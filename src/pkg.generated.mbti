@@ -1,0 +1,62 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-ocr/ocr"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn digit_templates() -> Array[Template]
+
+pub fn recognize(Image, Array[Template]) -> Array[Line]
+
+// Errors
+#derive(@debug.Debug)
+pub suberror OcrError {
+  InvalidImage(String)
+  InvalidTemplate(String)
+}
+pub fn OcrError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(@json.ToJson)
+pub struct Box {
+  left : Int32
+  top : Int32
+  right : Int32
+  bottom : Int32
+}
+pub fn Box::new(Int32, Int32, Int32, Int32) -> Self
+pub fn Box::to_json(Self) -> @json.Json
+
+#derive(@json.ToJson)
+pub struct Glyph {
+  text : String
+  bounds : Box
+  distance : Int32
+}
+pub fn Glyph::to_json(Self) -> @json.Json
+
+pub struct Image {
+  width : Int32
+  height : Int32
+  // private fields
+}
+pub fn Image::from_pbm(String) -> Self raise OcrError
+
+#derive(@json.ToJson)
+pub struct Line {
+  text : String
+  glyphs : Array[Glyph]
+}
+pub fn Line::to_json(Self) -> @json.Json
+
+pub struct Template {
+  // private fields
+}
+pub fn Template::new(String, Array[String]) -> Self raise OcrError
+
+// Type aliases
+
+// Traits

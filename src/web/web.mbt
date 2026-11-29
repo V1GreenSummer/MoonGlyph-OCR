@@ -1,0 +1,453 @@
+///|
+#external
+pub type FloatBuffer
+
+///|
+#external
+pub type JsInput
+
+///|
+extern "js" fn make_input(
+  size : Int32,
+  width : Int32,
+  height : Int32,
+) -> JsInput =
+  #| (size, width, height) => ({ data: new Float32Array(size), dims: [1, 3, height, width] })
+
+///|
+extern "js" fn input_values(input : JsInput) -> FixedArray[Float] =
+  #| input => input.data
+
+///|
+// On JS, FixedArray indexing and slicing also work with a Float32Array.
+extern "js" fn borrow_floats(data : FloatBuffer) -> FixedArray[Float] =
+  #| data => data
+
+///|
+fn allocate_input(
+  width : Int32,
+  height : Int32,
+) -> (JsInput, MutArrayView[Float]) {
+  let result = make_input(width * height * 3, width, height)
+  (result, input_values(result).mut_view())
+}
+
+///|
+#export_name("decodePage")
+pub fn decode_page(encoded : Bytes) -> @image.ImageData {
+  @vision.decode_page(encoded) catch {
+    error => invalid_page(error.to_string())
+  }
+}
+
+///|
+extern "js" fn invalid_page(message : String) -> @image.ImageData =
+  #| message => { throw new Error(message); }
+
+///|
+#export_name("rgbaPage")
+pub fn rgba_page(
+  data : Bytes,
+  width : Int32,
+  height : Int32,
+) -> @image.ImageData {
+  { data, width, height, }
+}
+
+///|
+extern "js" fn invalid_rotation() -> @vision.PageRotation =
+  #| () => { throw new RangeError("Page rotation must be 0, 90, 180, or 270"); }
+
+///|
+#export_name("rotatePage")
+pub fn rotate_page(
+  page : @image.ImageData,
+  degrees : Int32,
+) -> @image.ImageData {
+  let rotation = @vision.PageRotation::from_degrees(degrees).unwrap_or_else(
+    invalid_rotation,
+  )
+  rotation.apply(page)
+}
+
+///|
+#export_name("sourceBounds")
+pub fn source_bounds(
+  page : @image.ImageData,
+  degrees : Int32,
+  left : Int32,
+  top : Int32,
+  right : Int32,
+  bottom : Int32,
+) -> FixedArray[Int32] {
+  let rotation = @vision.PageRotation::from_degrees(degrees).unwrap_or_else(
+    invalid_rotation,
+  )
+  let box = rotation.source_bounds(
+    page,
+    @ocr.Box::new(left, top, right, bottom),
+  )
+  [box.left, box.top, box.right, box.bottom]
+}
+
+///|
+#export_name("orientationInput")
+pub fn orientation_input(
+  page : @image.ImageData,
+  turns : Int32,
+  whole_page : Bool,
+) -> JsInput {
+  @vision.build_orientation_input(page, turns, whole_page, allocate_input)
+}
+
+///|
+#export_name("addOrientationScores")
+pub fn add_orientation_scores(
+  sums : FloatBuffer,
+  probabilities : FloatBuffer,
+  turns : Int32,
+) -> Bool {
+  @vision.add_orientation_scores(
+    borrow_floats(sums).mut_view(),
+    borrow_floats(probabilities)[:],
+    turns,
+  )
+}
+
+///|
+#export_name("orientationCorrection")
+pub fn orientation_correction(sums : FloatBuffer) -> Int32 {
+  match @vision.orientation_correction(borrow_floats(sums)[:]) {
+    Some(rotation) => rotation.degrees()
+    None => -1
+  }
+}
+
+///|
+#export_name("pageBounds")
+pub fn page_bounds(page : @image.ImageData) -> @ocr.Box {
+  @ocr.Box::new(0, 0, page.width, page.height)
+}
+
+///|
+#export_name("pageTiles")
+pub fn page_tiles(
+  page : @image.ImageData,
+  size : Int32,
+) -> FixedArray[@vision.DetectionTile] {
+  if size <= 0 || page.width.max(page.height) <= size {
+    []
+  } else {
+    let tiles = @vision.detection_tiles(page.width, page.height, size)
+    FixedArray::makei(tiles.length(), index => tiles[index])
+  }
+}
+
+///|
+#export_name("tileBounds")
+pub fn tile_bounds(tile : @vision.DetectionTile) -> @ocr.Box {
+  tile.window
+}
+
+///|
+#export_name("pageStrips")
+pub fn page_strips(
+  page : @image.ImageData,
+  height : Int32,
+) -> FixedArray[@vision.DetectionTile] {
+  let strips = @vision.detection_strips(page.width, page.height, height)
+  FixedArray::makei(strips.length(), index => strips[index])
+}
+
+///|
+extern "js" fn allocate_probabilities(size : Int32) -> FixedArray[Float] =
+  #| size => new Float32Array(size)
+
+///|
+#export_name("newDetectionMosaic")
+pub fn new_detection_mosaic(
+  page : @image.ImageData,
+  width : Int32,
+) -> @vision.DetectionMosaic {
+  @vision.DetectionMosaic::new(
+    page.width,
+    page.height,
+    width,
+    allocate=allocate_probabilities,
+  )
+}
+
+///|
+#export_name("addDetectionStrip")
+pub fn add_detection_strip(
+  mosaic : @vision.DetectionMosaic,
+  strip : @vision.DetectionTile,
+  width : Int32,
+  height : Int32,
+  data : FloatBuffer,
+) -> Bool {
+  mosaic.add(strip, width, height, borrow_floats(data)[:])
+}
+
+///|
+#export_name("detectionMosaicCrops")
+pub fn detection_mosaic_crops(
+  mosaic : @vision.DetectionMosaic,
+) -> Array[@vision.TextCrop] {
+  mosaic.crops()
+}
+
+///|
+#export_name("detectorInput")
+pub fn detector_input(
+  page : @image.ImageData,
+  area : @ocr.Box,
+  limit : Int32,
+  centered : Bool,
+) -> JsInput {
+  @vision.build_detector_input(page, area, limit, centered, allocate_input)
+}
+
+///|
+#export_name("detectorCrops")
+pub fn detector_crops(
+  area : @ocr.Box,
+  width : Int32,
+  height : Int32,
+  data : FloatBuffer,
+) -> Array[@vision.TextCrop] {
+  @vision.text_crops_view(
+    borrow_floats(data)[:],
+    width~,
+    height~,
+    image_width=area.right - area.left,
+    image_height=area.bottom - area.top,
+  )
+}
+
+///|
+#export_name("mergeCrops")
+pub fn merge_crops(
+  crops : Array[@vision.TextCrop],
+  tile : @vision.DetectionTile,
+  extra : Array[@vision.TextCrop],
+) -> Unit {
+  @vision.merge_tile_crops(crops, tile, extra)
+}
+
+///|
+#export_name("cropCount")
+pub fn crop_count(crops : Array[@vision.TextCrop]) -> Int32 {
+  crops.length()
+}
+
+///|
+#export_name("orderCrops")
+pub fn order_crops(
+  crops : Array[@vision.TextCrop],
+  anchor_count : Int32,
+) -> FixedArray[@vision.TextCrop] {
+  let anchor_count = if anchor_count >= 0 { Some(anchor_count) } else { None }
+  let sorted = @vision.reading_order_by(
+    crops,
+    crop => crop.bounds,
+    anchor_count?,
+  )
+  FixedArray::makei(sorted.length(), index => sorted[index])
+}
+
+///|
+#export_name("sectionOrder")
+pub fn section_order(
+  boxes : FixedArray[FixedArray[Int32]],
+  texts : FixedArray[String],
+) -> FixedArray[Int32] {
+  section_order_with_slope(boxes, texts, [])
+}
+
+///|
+#export_name("sectionOrderWithSlope")
+pub fn section_order_with_slope(
+  boxes : FixedArray[FixedArray[Int32]],
+  texts : FixedArray[String],
+  slopes : FixedArray[Float],
+) -> FixedArray[Int32] {
+  let bounds = Array::makei(boxes.length(), i => {
+    let box = boxes[i]
+    @ocr.Box::new(box[0], box[1], box[2], box[3])
+  })
+  let sorted = @vision.sectioned_order_by(
+    Array::makei(bounds.length(), index => index),
+    index => bounds[index],
+    text=index => texts[index],
+    baseline_slope=index => {
+      if index < slopes.length() {
+        slopes[index]
+      } else {
+        0.0F
+      }
+    },
+  )
+  FixedArray::makei(sorted.length(), index => sorted[index])
+}
+
+///|
+#export_name("recognizerInput")
+pub fn recognizer_input(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+) -> JsInput {
+  @vision.build_recognizer_input(page, crop, allocate_input)
+}
+
+///|
+#export_name("recognizerInputWithLimit")
+pub fn recognizer_input_with_limit(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+  width_limit : Int32,
+) -> JsInput {
+  @vision.build_recognizer_input(page, crop, allocate_input, width_limit~)
+}
+
+///|
+#export_name("textBounds")
+pub fn text_bounds(crop : @vision.TextCrop) -> FixedArray[Int32] {
+  let bounds = crop.text_bounds()
+  [bounds.left, bounds.top, bounds.right, bounds.bottom]
+}
+
+///|
+#export_name("baselineSlope")
+pub fn baseline_slope(crop : @vision.TextCrop) -> Float {
+  crop.baseline_slope()
+}
+
+///|
+#export_name("parseAlphabet")
+pub fn parse_alphabet(alphabet : String) -> Array[String] {
+  @vision.parse_alphabet(alphabet)
+}
+
+///|
+#export_name("alphabetSize")
+pub fn alphabet_size(labels : Array[String]) -> Int32 {
+  labels.length()
+}
+
+///|
+#export_name("decodeRegion")
+pub fn decode_region(
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  labels : Array[String],
+) -> String {
+  encode_region(
+    crop,
+    @vision.decode_model_text_view(borrow_floats(data)[:], classes, labels),
+  )
+}
+
+///|
+#export_name("makeDecoder")
+pub fn make_decoder(
+  labels : Array[String],
+  allowed_chars : String,
+  omit_filter : Bool,
+  beam_search : Bool,
+) -> @vision.CtcDecoder {
+  let filter = if omit_filter { None } else { Some(allowed_chars) }
+  @vision.CtcDecoder::new(labels, allowed_chars?=filter, beam_search~)
+}
+
+///|
+#export_name("decodeRegionWith")
+pub fn decode_region_with(
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+) -> String {
+  encode_region(crop, decoder.decode(borrow_floats(data)[:], classes))
+}
+
+///|
+#export_name("decodeRegionWords")
+pub fn decode_region_words(
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+) -> String {
+  encode_word_region(crop, data, classes, decoder)
+}
+
+///|
+#export_name("decodeRegionWordsOnPage")
+pub fn decode_region_words_on_page(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+) -> String {
+  encode_word_region(crop, data, classes, decoder, image=page)
+}
+
+///|
+#export_name("decodeRegionWordsWithLimit")
+pub fn decode_region_words_with_limit(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+  width_limit : Int32,
+) -> String {
+  encode_word_region(crop, data, classes, decoder, image=page, width_limit~)
+}
+
+///|
+fn encode_word_region(
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+  image? : @image.ImageData,
+  width_limit~ : Int32 = @vision.default_recognizer_limit,
+) -> String {
+  guard decoder.decode_words(
+      borrow_floats(data)[:],
+      classes,
+      crop,
+      image?,
+      width_limit~,
+    )
+    is Some((text, confidence, words)) else {
+    return ""
+  }
+  encode_region(crop, Some((text, confidence)), words~)
+}
+
+///|
+fn encode_region(
+  crop : @vision.TextCrop,
+  decoded : (String, Float)?,
+  words? : Array[@vision.LocatedWord],
+) -> String {
+  guard decoded is Some((text, confidence)) else { return "" }
+  if text == "" || confidence < 0.45F {
+    "null"
+  } else {
+    let fields : Map[String, Json] = {
+      "text": ToJson::to_json(text),
+      "bounds": crop.bounds.to_json(),
+      "confidence": ToJson::to_json(confidence),
+    }
+    if words is Some(words) {
+      fields["words"] = ToJson::to_json(words)
+    }
+    Json::object(fields).stringify()
+  }
+}

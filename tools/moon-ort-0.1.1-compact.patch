@@ -1,0 +1,35 @@
+--- a/native/ort_session.c
++++ b/native/ort_session.c
+@@ -289,6 +289,19 @@
+     options_invalid(payload, "CreateSessionOptions", "CreateSessionOptions returned NULL");
+     return payload;
+   }
++  if (api->DisableCpuMemArena != NULL) {
++    status = api->DisableCpuMemArena(options);
++    if (status != NULL) {
++      api->ReleaseSessionOptions(options);
++      write_payload_status(
++        &payload->code, &payload->status_code,
++        payload->message, sizeof(payload->message),
++        payload->api_name, sizeof(payload->api_name), api, status,
++        "DisableCpuMemArena"
++      );
++      return payload;
++    }
++  }
+   payload->env = env;
+   payload->options = options;
+   payload->state = MOON_ORT_STATE_OPEN;
+--- a/native/ort_shim.c
++++ b/native/ort_shim.c
+@@ -287,9 +287,9 @@
+     version = base->GetVersionString();
+   }
+   copy_cstr(payload->version, sizeof(payload->version), version != NULL ? version : "");
+-  payload->actual_api = probe_actual_api(base);
+   api = base->GetApi(ORT_API_VERSION);
+   if (api == NULL || api->CreateEnv == NULL) {
++    payload->actual_api = probe_actual_api(base);
+     payload->code = MOON_ORT_API_MISMATCH;
+     snprintf(
+       payload->message,

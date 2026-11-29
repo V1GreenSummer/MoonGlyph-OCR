@@ -1,0 +1,3 @@
+import {
+  "moonbit-ocr/ocr",
+}

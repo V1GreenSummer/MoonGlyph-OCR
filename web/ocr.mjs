@@ -1,0 +1,291 @@
+import { embeddedAlphabet } from "./onnx-metadata.mjs";
+
+const maxEncodedImageBytes = 64 * 1024 * 1024;
+
+function checkByteLength(length, limit) {
+  if (length > limit) throw new RangeError("Encoded image exceeds 64 MiB");
+}
+
+async function bytes(source, limit = Infinity) {
+  if (source instanceof Uint8Array || source instanceof ArrayBuffer) {
+    checkByteLength(source.byteLength, limit);
+    return source instanceof Uint8Array ? source : new Uint8Array(source);
+  }
+  if (source instanceof Blob) {
+    checkByteLength(source.size, limit);
+    return new Uint8Array(await source.arrayBuffer());
+  }
+  if (typeof source !== "string" && !(source instanceof URL)) {
+    throw new TypeError("Expected typed bytes, a Blob, or a URL");
+  }
+  const response = await fetch(source);
+  if (!response.ok) throw new Error("OCR asset download failed (" + response.status + ")");
+  if (limit === Infinity || response.body === null) {
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    checkByteLength(Number(response.headers.get("content-length")), limit);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      checkByteLength(size, limit);
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const encoded = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    encoded.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return encoded;
+}
+
+async function openModel(runtime, model, options) {
+  const session = await runtime.InferenceSession.create(model, options);
+  if (session.inputNames.length !== 1 || session.outputNames.length !== 1) {
+    await session.release();
+    throw new Error("Expected an OCR model with one input and one output");
+  }
+  return session;
+}
+
+async function runModel(runtime, session, input, decode) {
+  const tensor = new runtime.Tensor("float32", input.data, input.dims);
+  let output;
+  try {
+    const results = await session.run({ [session.inputNames[0]]: tensor });
+    output = results[session.outputNames[0]];
+    if (!output || output.type !== "float32") throw new Error("Expected a float32 model output");
+    return decode(output.dims, output.data);
+  } finally {
+    try {
+      output?.dispose();
+    } finally {
+      tensor.dispose();
+    }
+  }
+}
+
+/** Create an offline OCR engine once its models and the WASM runtime have loaded. */
+export async function createOcr({
+  core, runtime, detector, recognizer, alphabet, centeredDetector = true, preset = "fast",
+  detectorLimit = preset === "document" ? 1792 : 768,
+  tileSize = 0, anchorLayout = false, sessionOptions = {},
+  allowedChars, beamSearch = false, sectionLayout = preset === "document",
+  rotation = 0, orientationModel, words = false,
+  recognizerLimit = preset === "document" ? 1280 : 768,
+  stripHeight = preset === "document" && tileSize === 0 ? 320 : 0,
+}) {
+  if (preset !== "fast" && preset !== "document") {
+    throw new RangeError("OCR preset must be fast or document");
+  }
+  if (!Number.isInteger(detectorLimit) || detectorLimit < 32 || detectorLimit > 2048) {
+    throw new RangeError("Detector limit must be an integer from 32 to 2048");
+  }
+  if (!Number.isInteger(recognizerLimit) || recognizerLimit < 32 || recognizerLimit > 2048) {
+    throw new RangeError("Recognizer limit must be an integer from 32 to 2048");
+  }
+  if (!Number.isInteger(tileSize) || (tileSize !== 0 && (tileSize < 256 || tileSize > 2048))) {
+    throw new RangeError("Tile size must be zero or an integer from 256 to 2048");
+  }
+  if (!Number.isInteger(stripHeight) ||
+      (stripHeight !== 0 && (stripHeight < 256 || stripHeight > detectorLimit))) {
+    throw new RangeError("Strip height must be zero or an integer from 256 through the detector limit");
+  }
+  if (stripHeight !== 0 && tileSize !== 0) {
+    throw new RangeError("Choose either strip detection or tiles");
+  }
+  if (allowedChars !== undefined && typeof allowedChars !== "string") {
+    throw new TypeError("Allowed characters must be a string");
+  }
+  if (typeof beamSearch !== "boolean") throw new TypeError("Beam search must be a boolean");
+  if (typeof words !== "boolean") throw new TypeError("Words must be a boolean");
+  if (![0, 90, 180, 270].includes(rotation)) {
+    throw new RangeError("Page rotation must be 0, 90, 180, or 270");
+  }
+  if (orientationModel !== undefined && rotation !== 0) {
+    throw new RangeError("Use either a manual rotation or an orientation model");
+  }
+  const [detectorBytes, recognizerBytes, orientationBytes] = await Promise.all([
+    bytes(detector), bytes(recognizer), orientationModel === undefined ? undefined : bytes(orientationModel),
+  ]);
+  const labels = core.parseAlphabet(alphabet ?? embeddedAlphabet(recognizerBytes));
+  if (core.alphabetSize(labels) === 0) throw new Error("Empty recognition alphabet");
+  const decoder = allowedChars === undefined && !beamSearch && !words
+    ? undefined
+    : core.makeDecoder(labels, allowedChars ?? "", allowedChars === undefined, beamSearch);
+  const options = { executionProviders: ["wasm"], ...sessionOptions };
+  const det = await openModel(runtime, detectorBytes, options);
+  let rec;
+  let orientation;
+  try {
+    rec = await openModel(runtime, recognizerBytes, options);
+    if (orientationBytes !== undefined) orientation = await openModel(runtime, orientationBytes, options);
+  } catch (error) {
+    try {
+      await rec?.release().catch(() => {});
+    } finally {
+      await det.release().catch(() => {});
+    }
+    throw error;
+  }
+
+  async function classifyPage(page) {
+    for (const wholePage of [false, true]) {
+      const sums = new Float32Array(4);
+      for (let turns = 0; turns < 4; turns++) {
+        const input = core.orientationInput(page, turns, wholePage);
+        await runModel(runtime, orientation, input, (dims, data) => {
+          if (dims.length !== 2 || dims[0] !== 1 || dims[1] !== 4 ||
+              !core.addOrientationScores(sums, data, turns)) {
+            throw new Error("Expected orientation probabilities with shape [1, 4]");
+          }
+        });
+      }
+      const correction = core.orientationCorrection(sums);
+      if (correction >= 0) return correction;
+    }
+    return 0;
+  }
+
+  function detectMap(page, area, useMap) {
+    const input = core.detectorInput(page, area, detectorLimit, centeredDetector);
+    return runModel(runtime, det, input, ([batch, channels, height, width, ...extra], data) => {
+      if (batch !== 1 || channels !== 1 || extra.length ||
+          !Number.isInteger(width) || !Number.isInteger(height) ||
+          width <= 0 || height <= 0 || width > 2048 || height > 2048 ||
+          width * height !== data.length) {
+        throw new Error("Expected a DB detector output with shape [1, 1, H, W]");
+      }
+      return useMap(width, height, data);
+    });
+  }
+
+  function detect(page, area) {
+    return detectMap(page, area, (width, height, data) => core.detectorCrops(area, width, height, data));
+  }
+
+  async function detectPage(page) {
+    const strips = stripHeight === 0 ? [] : core.pageStrips(page, stripHeight);
+    if (!strips.length) return detect(page, core.pageBounds(page));
+    let mosaic;
+    for (const strip of strips) {
+      await detectMap(page, core.tileBounds(strip), (width, height, data) => {
+        mosaic ??= core.newDetectionMosaic(page, width);
+        if (!core.addDetectionStrip(mosaic, strip, width, height, data)) {
+          throw new Error("Inconsistent strip detector output");
+        }
+      });
+    }
+    return core.detectionMosaicCrops(mosaic);
+  }
+
+  let pending = Promise.resolve();
+  let closing;
+  function enqueue(preparePage) {
+    if (closing) return Promise.reject(new Error("OCR engine is closed"));
+    const task = pending.then(async () => {
+      const source = await preparePage();
+      const correction = orientation === undefined ? rotation : await classifyPage(source);
+      const page = correction === 0 ? source : core.rotatePage(source, correction);
+      const crops = await detectPage(page);
+      const anchorCount = anchorLayout ? core.cropCount(crops) : -1;
+      for (const tile of core.pageTiles(page, tileSize)) {
+        core.mergeCrops(crops, tile, await detect(page, core.tileBounds(tile)));
+      }
+      const regions = [];
+      const slopes = [];
+      for (const crop of core.orderCrops(crops, anchorCount)) {
+        const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
+        const region = await runModel(runtime, rec, input,
+          ([batch, time, classes, ...extra], data) => {
+            if (batch !== 1 || extra.length || !Number.isInteger(time) ||
+                !Number.isInteger(classes) || time <= 0 || classes <= 0 ||
+                time * classes !== data.length) {
+              throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
+            }
+            const decoded = words
+              ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
+              : decoder === undefined
+              ? core.decodeRegion(crop, data, classes, labels)
+              : core.decodeRegionWith(crop, data, classes, decoder);
+            if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
+            return JSON.parse(decoded);
+          });
+        if (region) {
+          const bounds = core.textBounds?.(crop);
+          if (bounds) {
+            const [left, top, right, bottom] = bounds;
+            region.bounds = { left, top, right, bottom };
+          }
+          regions.push(region);
+          if (sectionLayout) slopes.push(core.baselineSlope?.(crop) ?? 0);
+        }
+      }
+      const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
+      let ordered = regions;
+      if (sectionLayout) {
+        const boxes = regions.map(rectangle);
+        const texts = regions.map(({ text }) => text);
+        const order = core.sectionOrderWithSlope?.(boxes, texts, slopes) ?? core.sectionOrder(boxes, texts);
+        ordered = order.map((index) => regions[index]);
+      }
+      if (correction !== 0) {
+        const restore = (region) => {
+          const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
+          region.bounds = { left, top, right, bottom };
+        };
+        for (const region of ordered) {
+          restore(region);
+          if (region.words) for (const word of region.words) restore(word);
+        }
+      }
+      return ordered;
+    });
+    pending = task.catch(() => {});
+    return task;
+  }
+
+  return {
+    recognize(encoded) {
+      return enqueue(async () => core.decodePage(await bytes(encoded, maxEncodedImageBytes)));
+    },
+    recognizeImageData({ width, height, data }) {
+      return enqueue(() => {
+        if (!Number.isInteger(width) || !Number.isInteger(height) ||
+            width < 1 || height < 1 || Math.max(width, height) > 32768 ||
+            width * height > 16000000 ||
+            !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
+            data.byteLength !== width * height * 4) {
+          throw new RangeError("Invalid RGBA image size");
+        }
+        const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        return core.rgbaPage(rgba, width, height);
+      });
+    },
+    close() {
+      closing ??= pending.then(async () => {
+        try {
+          await orientation?.release();
+        } finally {
+          try {
+            await rec.release();
+          } finally {
+            await det.release();
+          }
+        }
+      });
+      return closing;
+    },
+  };
+}
