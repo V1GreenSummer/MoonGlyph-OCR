@@ -63,6 +63,7 @@ pub fn decode_table(
   labels : Array[String],
   texts : FixedArray[String],
   boxes : FixedArray[FixedArray[Int]],
+  image_coordinates : Bool,
 ) -> String {
   let layout = @vision.decode_table(
     borrow_floats(probabilities)[:],
@@ -70,6 +71,7 @@ pub fn decode_table(
     labels,
     width=page.width,
     height=page.height,
+    image_coordinates~,
   ) catch {
     @vision.InvalidTable(message) => return invalid_table(message)
   }

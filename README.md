@@ -41,7 +41,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### 识别表格
 
-传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口)
+传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口) · [官方 SLANet 权重与对照](benchmarks/DOCUMENTS.md#官方-slanet-权重)
 
 ## 接入网页应用
 

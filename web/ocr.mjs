@@ -1,4 +1,4 @@
-import { embeddedAlphabet } from "./onnx-metadata.mjs";
+import { embeddedAlphabet, embeddedMetadata } from "./onnx-metadata.mjs";
 
 const maxEncodedImageBytes = 64 * 1024 * 1024;
 
@@ -133,7 +133,11 @@ export async function createOcr({
   if (core.alphabetSize(labels) === 0) throw new Error("Empty recognition alphabet");
   const tableLabels = tableBytes === undefined ? undefined : core.parseAlphabet(embeddedAlphabet(tableBytes));
   if (tableLabels !== undefined && !core.isTableAlphabet(tableLabels)) {
-    throw new Error("Expected the SLANet Plus table vocabulary");
+    throw new Error("Expected the SLANet table vocabulary");
+  }
+  const tableCoordinates = tableBytes === undefined ? undefined : embeddedMetadata(tableBytes, "table_box_coordinates");
+  if (tableCoordinates !== undefined && !["square", "image"].includes(tableCoordinates)) {
+    throw new Error("Invalid table coordinate metadata");
   }
   const decoder = allowedChars === undefined && !beamSearch && !words && tableLabels === undefined
     ? undefined
@@ -164,12 +168,12 @@ export async function createOcr({
       const points = findOutput(8);
       if (scores?.type !== "float32" || points?.type !== "float32" ||
           scores.dims[1] !== points.dims[1] || scores.dims[1] < 1 || scores.dims[1] > 512) {
-        throw new Error("Invalid SLANet Plus output shapes");
+        throw new Error("Invalid SLANet output shapes");
       }
       const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
       return JSON.parse(core.decodeTable(page, scores.data, points.data, tableLabels,
         parts.map(part => part.text), parts.map(({ bounds }) =>
-          [bounds.left, bounds.top, bounds.right, bounds.bottom])));
+          [bounds.left, bounds.top, bounds.right, bounds.bottom]), tableCoordinates === "image"));
     } finally {
       try {
         for (const output of Object.values(outputs ?? {})) output.dispose();
@@ -289,7 +293,7 @@ export async function createOcr({
         throw new Error("The line preset expects an image cropped to one text line");
       }
       if (tableRequest && (table === undefined || orientation !== undefined || rotation !== 0)) {
-        throw new Error("Table recognition requires the SLANet Plus model and an upright table image");
+        throw new Error("Table recognition requires a SLANet model and an upright table image");
       }
       const source = await preparePage();
       const correction = orientation === undefined ? rotation : await classifyPage(source);

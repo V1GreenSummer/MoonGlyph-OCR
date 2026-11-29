@@ -32,7 +32,7 @@ pub fn decode_model_text_view(ArrayView[Float], Int32, Array[String]) -> (String
 
 pub fn decode_page(Bytes) -> @image.ImageData raise
 
-pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32) -> TableLayout raise TableDecodeError
+pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32, image_coordinates? : Bool) -> TableLayout raise TableDecodeError
 
 pub let default_recognizer_limit : Int32
 
@@ -93,6 +93,7 @@ pub impl Show for DecodeLimitError
 pub suberror TableDecodeError {
   InvalidTable(String)
 }
+pub impl Show for TableDecodeError
 
 // Types and methods
 pub struct CtcDecoder {

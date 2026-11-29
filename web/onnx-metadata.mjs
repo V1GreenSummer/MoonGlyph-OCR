@@ -34,7 +34,7 @@ function* fields(bytes) {
   }
 }
 
-function onnxAlphabet(model) {
+function onnxMetadata(model, name) {
   for (const [field, entry] of fields(model)) {
     if (field !== 14) continue;
     let key;
@@ -43,14 +43,14 @@ function onnxAlphabet(model) {
       if (part === 1) key = data;
       if (part === 2) value = data;
     }
-    if (key && value && textDecoder.decode(key) === "character") {
+    if (key && value && textDecoder.decode(key) === name) {
       return textDecoder.decode(value);
     }
   }
 }
 
 // ORT FlatBuffer fields from onnxruntime/core/flatbuffers/schema/ort.fbs.
-function ortAlphabet(model) {
+function ortMetadata(model, name) {
   const view = new DataView(model.buffer, model.byteOffset, model.byteLength);
   const uint32 = (offset) => view.getUint32(offset, true);
   function invalid() {
@@ -93,7 +93,7 @@ function ortAlphabet(model) {
     if (size > (view.byteLength - metadata - 4) / 4) invalid();
     for (let index = 0; index < size; index++) {
       const entry = pointer(metadata + 4 + index * 4);
-      if (string(field(entry, 0)) === "character") {
+      if (string(field(entry, 0)) === name) {
         return string(field(entry, 1));
       }
     }
@@ -103,9 +103,13 @@ function ortAlphabet(model) {
   }
 }
 
-export function embeddedAlphabet(model) {
+export function embeddedMetadata(model, name) {
   const isOrt = String.fromCharCode(model[4], model[5], model[6], model[7]) === "ORTM";
-  const alphabet = isOrt ? ortAlphabet(model) : onnxAlphabet(model);
+  return isOrt ? ortMetadata(model, name) : onnxMetadata(model, name);
+}
+
+export function embeddedAlphabet(model) {
+  const alphabet = embeddedMetadata(model, "character");
   if (alphabet !== undefined) return alphabet;
   throw new Error("Recognizer has no character metadata. Supply an alphabet explicitly.");
 }

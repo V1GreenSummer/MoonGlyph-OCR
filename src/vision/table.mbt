@@ -28,6 +28,12 @@ pub suberror TableDecodeError {
 }
 
 ///|
+pub impl Show for TableDecodeError with fn output(self, logger) {
+  let InvalidTable(message) = self
+  logger.write_string(message)
+}
+
+///|
 pub let table_input_size : Int32 = 488
 
 ///|
@@ -72,8 +78,23 @@ fn cell_bounds(
   points : ArrayView[Float],
   width : Int32,
   height : Int32,
+  image_coordinates : Bool,
 ) -> @ocr.Box? {
-  let scale = @float.Float::from_int(width.max(height))
+  let long_edge = width.max(height)
+  let scale_x = @float.Float::from_int(
+    if image_coordinates {
+      width
+    } else {
+      long_edge
+    },
+  )
+  let scale_y = @float.Float::from_int(
+    if image_coordinates {
+      height
+    } else {
+      long_edge
+    },
+  )
   let mut left = width
   let mut top = height
   let mut right = 0
@@ -84,8 +105,8 @@ fn cell_bounds(
     if !(x >= -1.0F && x <= 2.0F && y >= -1.0F && y <= 2.0F) {
       return None
     }
-    let x = (x * scale).to_int().max(0).min(width)
-    let y = (y * scale).to_int().max(0).min(height)
+    let x = (x * scale_x).to_int().max(0).min(width)
+    let y = (y * scale_y).to_int().max(0).min(height)
     left = left.min(x)
     right = right.max(x)
     top = top.min(y)
@@ -115,14 +136,16 @@ fn span_value(token : String, start : Int32) -> Int32 raise TableDecodeError {
 }
 
 ///|
-/// Decode the SLANet Plus token stream without rendering model text as HTML.
+/// Decode SLANet structure tokens without rendering model text as HTML.
 /// Geometry uses half-open bounds and logical grid indices are zero-based.
+/// Enable image_coordinates for models normalized by original width and height.
 pub fn decode_table(
   probabilities : ArrayView[Float],
   coordinates : ArrayView[Float],
   alphabet : Array[String],
   width~ : Int32,
   height~ : Int32,
+  image_coordinates~ : Bool = false,
 ) -> TableLayout raise TableDecodeError {
   let classes = alphabet.length() + 2
   let steps = probabilities.length() / classes
@@ -195,7 +218,12 @@ pub fn decode_table(
           rowspan: 1,
           colspan: 1,
           header,
-          bounds: cell_bounds(coordinates[step * 8:step * 8 + 8], width, height),
+          bounds: cell_bounds(
+            coordinates[step * 8:step * 8 + 8],
+            width,
+            height,
+            image_coordinates,
+          ),
           text: "",
         }
         if token == "<td></td>" {

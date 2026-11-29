@@ -1,11 +1,12 @@
 ///|
-/// A reusable SLANet Plus session for images that contain one table.
+/// A reusable SLANet-family session for images that contain one table.
 pub struct TableEngine {
   priv runtime : @raw.Runtime
   priv session : @session.Session
   priv input : String
   priv outputs : Array[String]
   priv alphabet : Array[String]
+  priv image_coordinates : Bool
 }
 
 ///|
@@ -27,7 +28,16 @@ pub fn TableEngine::open(
   }
   let alphabet = @vision.parse_alphabet(session.custom_metadata("character"))
   guard @vision.is_table_alphabet(alphabet) else {
-    raise InvalidModel("expected the SLANet Plus table vocabulary")
+    raise InvalidModel("expected the SLANet table vocabulary")
+  }
+  let image_coordinates = if session.custom_metadata_keys().contains("table_box_coordinates") {
+    match session.custom_metadata("table_box_coordinates") {
+      "image" => true
+      "square" => false
+      _ => raise InvalidModel("invalid table coordinate metadata")
+    }
+  } else {
+    false
   }
   {
     runtime,
@@ -35,6 +45,7 @@ pub fn TableEngine::open(
     input: session.input_name(0),
     outputs: [session.output_name(0), session.output_name(1)],
     alphabet,
+    image_coordinates,
   }
 }
 
@@ -81,7 +92,7 @@ fn TableEngine::recognize_page(
     ([1L, steps, 50L], [1L, same, 8L]) if steps == same &&
       steps > 0L &&
       steps <= 512L => (second, first)
-    _ => raise InvalidModel("invalid SLANet Plus output shapes")
+    _ => raise InvalidModel("invalid SLANet output shapes")
   }
   let probabilities = scores.read_f32()
   let points = coordinates.read_f32()
@@ -91,6 +102,7 @@ fn TableEngine::recognize_page(
     self.alphabet,
     width=image.width,
     height=image.height,
+    image_coordinates=self.image_coordinates,
   )
 }
 

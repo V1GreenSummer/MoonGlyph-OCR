@@ -255,6 +255,30 @@ python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
   slanet-plus-portable.onnx .assets/table-confirmation --skip-per-kind 26 --per-kind 20
 ```
 
+### 官方 SLANet 权重
+
+源码构建可加载 PaddlePaddle 发布的 SLANet 和 SLANet Plus ONNX 权重。转换工具校验固定修订，写入表格词表和坐标约定。SLANet 单元格坐标按原图宽高分别缩放，SLANet Plus 按填充后的方形输入还原。Linux CLI 和网页 SDK 共用同一套解码规则。 [PaddleX 坐标还原](https://github.com/PaddlePaddle/PaddleX/blob/release/3.7/paddlex/inference/models/table_structure_recognition/processors.py#L236) · [官方 SLANet](https://huggingface.co/PaddlePaddle/SLANet_onnx) · [官方 SLANet Plus](https://huggingface.co/PaddlePaddle/SLANet_plus_onnx)
+
+在上一节的同一组 40 张确认图上，两种模型共用 PP-OCRv6 Tiny 识别文字。官方 SLANet Plus 与 v0.5.0 随发行包提供的 Plus 模型逐表输出一致。
+
+| 指标 | 官方 SLANet | 官方 SLANet Plus |
+| --- | ---: | ---: |
+| 简单表格整张结构正确 | 20 / 20 | 20 / 20 |
+| 复杂表格整张结构正确 | 9 / 20 | 11 / 20 |
+| 复杂表格合并单元格位置与跨度正确 | 61 / 95 | 62 / 95 |
+| 复杂表格非空单元格文字完全正确 | 972 / 1,515 | 1,015 / 1,515 |
+
+其中一张复杂表格的 SLANet 预测未通过结构校验，仍计入分母。这批样本上，Plus 保留了更多正确的复杂表格结构和文字。
+
+```sh
+curl -fL https://huggingface.co/PaddlePaddle/SLANet_onnx/resolve/94c4873d01ee3409d47801c8eef299aee9831b71/inference.onnx -o slanet.onnx
+python tools/prepare_table_model.py slanet.onnx slanet-portable.onnx
+python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
+  slanet-portable.onnx .assets/slanet-confirmation --skip-per-kind 26 --per-kind 20
+```
+
+`NATIVE` 指向包含本节模型支持的 CLI。若要复跑官方 Plus，下载其固定修订 `7dbe640e127602bf506815e822c09758de73c482` 的 `inference.onnx`，再用同一转换工具处理。
+
 ## 复跑
 
 准备 Poppler（`pdftoppm`、`pdftotext`）、Ghostscript（`ps2pdf`）、Pillow 和 RapidFuzz，以及三个可执行文件和对应权重。脚本自动生成 PDF、下载固定的 IAM 行图并保存每张图的识别结果和图像摘要。表格标注来自固定修订，脚本读取归档开头并选满两类各 6 张，因此可以只下载归档的前 4 MiB。

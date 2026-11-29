@@ -60,3 +60,48 @@ test "table decoding rejects a row truncated before its end token" {
   }
   assert_true(failure)
 }
+
+///|
+test "table coordinates use either both image axes or the padded long edge" {
+  let labels = ["<tr>", "<td></td>", "</tr>"]
+  let scores = Array::make(20, 0.0F)
+  for step, token in [1, 2, 3, 4] {
+    scores[step * 5 + token] = 1.0F
+  }
+  let points = Array::make(32, 0.0F)
+  for
+    index, value in [0.25F, 0.125F, 0.75F, 0.125F, 0.75F, 0.375F, 0.25F, 0.375F] {
+    points[8 + index] = value
+  }
+  let square = @vision.decode_table(
+    scores[:],
+    points[:],
+    labels,
+    width=240,
+    height=80,
+  )
+  let image = @vision.decode_table(
+    scores[:],
+    points[:],
+    labels,
+    width=240,
+    height=80,
+    image_coordinates=true,
+  )
+  let portrait = @vision.decode_table(
+    scores[:],
+    points[:],
+    labels,
+    width=80,
+    height=240,
+    image_coordinates=true,
+  )
+  guard square.cells[0].bounds is Some(a) &&
+    image.cells[0].bounds is Some(b) &&
+    portrait.cells[0].bounds is Some(c) else {
+    fail("expected cell bounds")
+  }
+  assert_eq((a.left, a.top, a.right, a.bottom), (60, 30, 180, 80))
+  assert_eq((b.left, b.top, b.right, b.bottom), (60, 10, 180, 30))
+  assert_eq((c.left, c.top, c.right, c.bottom), (20, 30, 60, 90))
+}

@@ -44,6 +44,8 @@ def score(reference, prediction):
                 for cell in prediction["cells"]]
     texts = {position: normalize(cell["text"])
              for position, cell in zip(observed, prediction["cells"], strict=True)}
+    merged_reference = {position for position in reference.positions if position[2:] != (1, 1)}
+    merged_prediction = {position for position in observed if position[2:] != (1, 1)}
     nonempty = [(pos, text) for pos, text in zip(reference.positions, reference.cells, strict=True) if text]
     empty = [pos for pos, text in zip(reference.positions, reference.cells, strict=True) if not text]
     return Counter(
@@ -53,6 +55,9 @@ def score(reference, prediction):
                     and prediction["columns"] == len(reference.occupied)),
         reference_cells=len(reference.positions),
         cells_grid_matched=len(set(observed).intersection(reference.positions)),
+        merged_reference=len(merged_reference),
+        merged_predicted=len(merged_prediction),
+        merged_exact=len(merged_reference & merged_prediction),
         nonempty_reference_cells=len(nonempty),
         text_exact=sum(texts.get(position) == text for position, text in nonempty),
         empty_reference_cells=len(empty),

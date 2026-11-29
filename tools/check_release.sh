@@ -194,3 +194,23 @@ MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$outpu
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"
+
+official_slanet="$output/models/SLANet-official.onnx"
+curl -fsSL --retry 2 --max-time 60 \
+  'https://huggingface.co/PaddlePaddle/SLANet_onnx/resolve/94c4873d01ee3409d47801c8eef299aee9831b71/inference.onnx' \
+  -o "$official_slanet"
+slanet_image_model="$output/models/SLANet-image-coordinates.onnx"
+python tools/prepare_table_model.py "$official_slanet" "$slanet_image_model"
+"$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$slanet_image_model" >"$output/slanet-official.json"
+python - "$output/slanet-official.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    table = json.load(source)
+assert (table["rows"], table["columns"]) == (3, 2)
+assert next(cell for cell in table["cells"] if (cell["row"], cell["column"]) == (1, 0))["text"] == "Apple"
+PY
+MOONBIT_OCR_TEST_TABLE_MODEL="$slanet_image_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
+  "$output/browser-client" "$output/smoke.png" 'Open text 2026'
