@@ -25,6 +25,23 @@ test "rejects oversized JPEG frame dimensions after a metadata segment" {
 }
 
 ///|
+test "host JPEG retry requires an end marker and bounded frame dimensions" {
+  let complete = b"\xff\xd8\xff\xc2\x00\x07\x08\x00\x20\x00\x10\xff\xd9"
+  let incomplete = b"\xff\xd8\xff\xc2\x00\x07\x08\x00\x20\x00\x10"
+  let oversized = b"\xff\xd8\xff\xc2\x00\x07\x08\x0b\xb8\x17\x70\xff\xd9"
+  assert_true(@vision.allow_jpeg_retry(complete))
+  assert_false(@vision.allow_jpeg_retry(incomplete))
+  let rejected = try {
+    ignore(@vision.allow_jpeg_retry(oversized))
+    false
+  } catch {
+    @vision.InvalidRasterSize(6000L, 3000L) => true
+    _ => false
+  }
+  assert_true(rejected)
+}
+
+///|
 test "rejects oversized GIF screen and first frame dimensions before decoding" {
   let screen = b"GIF89a\x68\x10\xa0\x0f\x00\x00\x00"
   let frame = b"GIF89a\x01\x00\x01\x00\x00\x00\x00\x21\xfe\x01a\x00\x2c\x00\x00\x00\x00\x68\x10\xa0\x0f\x00"

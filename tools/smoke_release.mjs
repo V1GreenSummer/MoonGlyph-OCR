@@ -109,11 +109,18 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     await input.setInputFiles(resolve(file));
     await button.click();
     await page.waitForFunction(
-      (expected) => document.querySelector("#status").textContent.includes(expected) &&
-        !document.querySelector("button").disabled,
-      message, { timeout: 5_000 },
+      () => !document.querySelector("button[type=submit]").disabled,
     );
+    const failure = await page.locator("#status").textContent();
+    assert.ok(failure.includes(message), "Expected " + message + " in the error, got: " + failure);
     assert.equal(await page.locator("textarea").inputValue(), "");
+  }
+  if (process.env.MOONBIT_OCR_TEST_JPEG_RETRY) {
+    await input.setInputFiles(resolve(process.env.MOONBIT_OCR_TEST_JPEG_RETRY));
+    await button.click();
+    await page.waitForFunction(() => !document.querySelector("button[type=submit]").disabled);
+    assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
+    assert.ok((await page.locator("textarea").inputValue()).trim().length > 0);
   }
   assert.deepEqual(externalRequests, []);
 });

@@ -279,6 +279,14 @@ pub fn row_order(boxes : FixedArray[FixedArray[Int32]]) -> FixedArray[Int32] {
 }
 
 ///|
+#export_name("allowJpegRetry")
+pub fn allow_jpeg_retry(encoded : Bytes) -> Bool {
+  @vision.allow_jpeg_retry(encoded) catch {
+    _ => false
+  }
+}
+
+///|
 #export_name("sectionOrderWithSlope")
 pub fn section_order_with_slope(
   boxes : FixedArray[FixedArray[Int32]],

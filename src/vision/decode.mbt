@@ -26,6 +26,21 @@ pub fn check_encoded_image_size(length : Int32) -> Unit raise DecodeLimitError {
 }
 
 ///|
+/// Check the same input limits before retrying a complete JPEG with a host decoder.
+pub fn allow_jpeg_retry(encoded : Bytes) -> Bool raise DecodeLimitError {
+  let end = encoded.length()
+  check_encoded_image_size(end)
+  guard end >= 4 &&
+    encoded[:2] == b"\xff\xd8"[:] &&
+    encoded[end - 2:end] == b"\xff\xd9"[:] &&
+    jpeg_size(encoded) is Some((width, height)) else {
+    return false
+  }
+  check_raster_size(width, height)
+  true
+}
+
+///|
 /// Decode an upright image within the OCR page limits.
 pub fn decode_page(encoded : Bytes) -> @image.ImageData raise {
   check_encoded_image_size(encoded.length())
