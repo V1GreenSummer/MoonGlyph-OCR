@@ -32,6 +32,10 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 带文字层的 PDF 和纯扫描件均可逐页识别。JSON 顶层为 `pages`，每页包含从 1 开始的 `page`、渲染尺寸 `width` 和 `height`，以及该页的 `regions`。文字框坐标对应渲染后的页面像素。纯文本以换页符分隔页面。单份 PDF 支持最多 100 页、64 MiB。
 
+### 识别表格
+
+传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口)
+
 ## 接入网页应用
 
 将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。
@@ -40,7 +44,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.1.1`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.1.1)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.2.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.2.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
