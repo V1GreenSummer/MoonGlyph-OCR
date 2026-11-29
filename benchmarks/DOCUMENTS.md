@@ -204,6 +204,8 @@ python benchmarks/document_inputs.py "$output" \
 逐样本输出和汇总见评测目录中的 `results.json`。独立发行回归使用生成的多页纯图像 PDF 验证端到端识别。
 ## 中文票据字段
 
+MoonBit 应用可以将 `Engine::recognize` 的结果或单页 PDF 的 `page.regions` 交给 `@browser.extract_invoice_identifiers`。返回 `Map[@invoice.Field, String]`，例如用 `fields.get(@invoice.InvoiceNumber)` 读取发票号码。已有行文本和坐标时，也可在 Native、JS 或 Wasm GC 中直接调用 `@invoice.extract`。 [应用接入](../README.md#moonbit)
+
 提取示例使用 Python 3 标准库。它接收 MoonGlyph OCR 的行 JSON，可通过管道处理单张图片或扫描 PDF，也可以在已有程序中导入 `examples/chinese_invoice_fields.py`，调用 `extract(regions)`。
 
 ```sh
@@ -248,6 +250,8 @@ python3 -m unittest discover -s examples -p test_chinese_invoice_fields.py
 | Small，新规则 | **36 / 52** | 14 | 2 | 6 |
 
 仅检查原始 OCR 正文时，Tiny 能找到 46 个参考值，Small 能找到 47 个。新规则在这部分仍分别漏提 13 个和 11 个。两个模型均有 1 张图片达到 CLI 的图像像素上限。
+
+独立的 MoonBit JS 应用通过 `@browser.extract_invoice_identifiers` 处理两套模型的全部 480 份结果，所得逐字段评分与 Python 示例一致。评测脚本可用 `--fields-ndjson FILE` 读取应用导出的 `{"image":"…","fields":{…}}` 逐行记录。字段名使用 `Field::label` 返回的名称。
 
 下载固定版本的 SIBR 文件后，可以复跑。评测汇总仅输出计数，图像和 OCR 正文保存在本地输出目录。
 

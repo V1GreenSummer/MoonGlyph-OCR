@@ -51,7 +51,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.3.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.3.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.4.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.4.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
@@ -62,6 +62,14 @@ async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.R
 在应用启动或首次识别时调用 `@browser.Engine::open("/ocr/browser.mjs", preset=Document, words=true)`。传入 PDF 时调用 `engine.recognize_pdf`，并传入 `pdf_module_url` 和 `pdf_worker_url`，即可获得 `Array[@browser.PdfPage]`。 [独立 MoonBit 网页示例](examples/browser-client)
 
 通过 `first_page`、`last_page` 选择页码范围，`on_page` 接收单页结果和页数。需要让用户取消时，创建 `@browser.PdfCancellation::new()`，传给 `cancellation`，并在按钮事件中调用 `abort()`。
+
+要从中文票据中读取编号，再导入 `V1GreenSummer/moonglyph-ocr/invoice`，将识别后的行直接传给字段提取函数。处理 PDF 时传入对应页的 `page.regions`。编号以字符串返回，保留前导零。 [字段和评测](benchmarks/DOCUMENTS.md#中文票据字段)
+
+```moonbit
+fn invoice_number(regions : Array[@browser.Region]) -> String? {
+  @browser.extract_invoice_identifiers(regions).get(@invoice.InvoiceNumber)
+}
+```
 
 ### JavaScript
 

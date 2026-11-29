@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "V1GreenSummer/moonglyph-ocr/invoice"
+
+import {
+  "V1GreenSummer/moonglyph-ocr",
+}
+
+// Values
+pub fn extract(Array[Line]) -> Map[Field, String]
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash)
+pub(all) enum Field {
+  InvoiceCode
+  InvoiceNumber
+  ReceiptCode
+  ReceiptNumber
+  ElectronicReceiptCode
+  ElectronicReceiptNumber
+  PrintSerial
+  AirTicketNumber
+  RailTicketNumber
+}
+pub fn Field::label(Self) -> String
+
+pub(all) struct Line {
+  text : String
+  bounds : @moonglyph-ocr.Box?
+}
+
+// Type aliases
+
+// Traits

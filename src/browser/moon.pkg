@@ -1,4 +1,6 @@
 import {
+  "V1GreenSummer/moonglyph-ocr" @ocr,
+  "V1GreenSummer/moonglyph-ocr/invoice",
   "moonbitlang/core/async/js_async",
   "moonbitlang/core/json",
 }
@@ -8,3 +10,8 @@ supported_targets = "js"
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async/js_async" ],
 )
+
+import {
+  "V1GreenSummer/moonglyph-ocr/browser",
+  "V1GreenSummer/moonglyph-ocr/invoice",
+} for "test"

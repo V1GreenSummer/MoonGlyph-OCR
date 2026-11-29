@@ -1,0 +1,8 @@
+import {
+  "V1GreenSummer/moonglyph-ocr" @ocr,
+}
+
+import {
+  "V1GreenSummer/moonglyph-ocr/invoice",
+  "V1GreenSummer/moonglyph-ocr" @ocr,
+} for "test"

@@ -100,11 +100,11 @@ def run_ocr(ocr, recognizer, output, dataset, references):
     return time.monotonic() - started
 
 
-def score(references, records):
+def score(references, records, predictions=None):
     result = defaultdict(Counter)
     for name, expected in references.items():
         lines = records[name].get("regions", [])
-        fields = extract(lines)
+        fields = extract(lines) if predictions is None else predictions[name]
         text = [normalized(line["text"]) for line in lines]
         for field, value in expected.items():
             count = result[field]
@@ -128,6 +128,8 @@ def main():
     parser.add_argument("--ocr", type=Path, help="run the native OCR binary before scoring")
     parser.add_argument("--recognizer-model", type=Path)
     parser.add_argument("--split", choices=("train", "test"), default="test")
+    parser.add_argument("--fields-ndjson", type=Path,
+                        help="score external {image, fields} records instead of the Python example")
     args = parser.parse_args()
     references, excluded = cases(args.dataset, args.split)
     elapsed = None
@@ -140,7 +142,14 @@ def main():
     if (len(rows) != len(references) or records.keys() != references.keys()
             or any("error" not in row and "regions" not in row for row in rows)):
         raise ValueError("OCR results do not match the requested SIBR split")
-    fields = score(references, records)
+    predictions = None
+    if args.fields_ndjson:
+        with args.fields_ndjson.open(encoding="utf-8") as source:
+            rows_with_fields = list(map(json.loads, source))
+        predictions = {Path(row["image"]).stem: row["fields"] for row in rows_with_fields}
+        if len(rows_with_fields) != len(references) or predictions.keys() != references.keys():
+            raise ValueError("Field predictions do not match the requested SIBR split")
+    fields = score(references, records, predictions)
     total = sum(fields.values(), Counter())
     print(json.dumps({
         "split": args.split, "images": len(references),
