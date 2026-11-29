@@ -19,6 +19,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 - `--json` 输出每行的文字、像素坐标和置信度。`--words` 额外返回词框。行框和词框使用左闭右开、上闭下开的像素坐标。
 - 批处理按输入顺序输出 JSON Lines，每条记录包含路径以及 `regions`、`pages` 或 `error`。
 - 发行包默认使用 `document` 预设，适合多栏文档。`--preset form` 将并排的表单字段按行读取，`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。
+- `--recover-empty` 在首轮没有得到文字时再尝试一次检测。 [空结果重试实测](benchmarks/RELEASE.md#空结果重试)
 - 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。 [多语种模型](benchmarks/RELEASE.md#真实中日韩文档)
 
 处理英文手写行时，可选用 PP-OCRv6 Small 识别器。 [权重获取和实测](benchmarks/DOCUMENTS.md#可选-small-识别器)
@@ -36,6 +37,8 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 带文字层的 PDF 和纯扫描件均可逐页识别。JSON 顶层为 `pages`，每页包含从 1 开始的 `page`、渲染尺寸 `width` 和 `height`，以及该页的 `regions`。文字框坐标对应渲染后的页面像素。纯文本以换页符分隔页面。单份 PDF 支持最多 100 页、64 MiB。
 
+用 `--pdf-raster-long-edge 1600` 可调整 PDF 的渲染尺寸，在处理开销与细节之间取舍。 [分辨率实测](benchmarks/DOCUMENTS.md#长边分辨率与处理开销)
+
 ### 识别表格
 
 传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口)
@@ -48,7 +51,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.2.1`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.2.1)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.3.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.3.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {

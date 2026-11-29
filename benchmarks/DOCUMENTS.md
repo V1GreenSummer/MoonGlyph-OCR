@@ -50,7 +50,7 @@ python benchmarks/pdf_scan_scores.py score .assets/pdf-real/pages.json native.js
 
 ### 长边分辨率与处理开销
 
-开发分支允许运行时指定 PDF 渲染长边。Linux CLI 使用 `--pdf-raster-long-edge 1600`，JavaScript 使用 `rasterLongEdge: 1600`，MoonBit 使用 `raster_long_edge=1600`。取值范围为 320 至 2,400 像素，默认 2,400。Poppler 缩放时可能向上取整一像素，高亮坐标以结果中的 `width` 和 `height` 为准。
+从 v0.3.0 起可在运行时指定 PDF 渲染长边。Linux CLI 使用 `--pdf-raster-long-edge 1600`，JavaScript 使用 `rasterLongEdge: 1600`，MoonBit 使用 `raster_long_edge=1600`。取值范围为 320 至 2,400 像素，默认 2,400。Poppler 缩放时可能向上取整一像素，高亮坐标以结果中的 `width` 和 `height` 为准。
 
 在同一份八页 PDF 上，用 `document` 预设在 Linux 桌面 Chromium 交替测试两轮。时间包含页渲染、识别和预览生成。内存为浏览器所有进程的峰值 PSS。
 
