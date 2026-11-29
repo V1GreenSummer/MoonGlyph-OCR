@@ -105,6 +105,9 @@ pub fn Engine::recognize_table(
   tile_size? : Int32,
   stage~ : (String) -> Unit = _ => (),
 ) -> @vision.TableLayout raise {
+  if self.line_layout {
+    raise InvalidModel("the line preset expects an image cropped to one text line")
+  }
   if self.rotation.degrees() != 0 || self.orientation is Some(_) {
     raise InvalidModel("table recognition expects an upright table image")
   }

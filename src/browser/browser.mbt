@@ -3,6 +3,7 @@ pub(all) enum Preset {
   Fast
   Document
   Form
+  Line
 }
 
 ///|
@@ -122,6 +123,7 @@ pub async fn Engine::open(
     Fast => "fast"
     Document => "document"
     Form => "form"
+    Line => "line"
   }
   open_browser(
     module_url,

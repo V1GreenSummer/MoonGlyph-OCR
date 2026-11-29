@@ -103,6 +103,7 @@ def main():
     parser.add_argument("small_recognizer", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--dataset", choices=DATASETS, default="iam")
+    parser.add_argument("--preset", choices=("document", "line"), default="document")
     parser.add_argument("--test-parquet", type=Path, help="fixed CASIA test.parquet")
     parser.add_argument("--casia-confirmation", action="store_true",
                         help="use a disjoint set of Chinese rows within the same test split")
@@ -139,7 +140,7 @@ def main():
     for trial, order in enumerate((tuple(models), tuple(reversed(models)))):
         for name in order:
             command = [args.ocr_binary.resolve(), "--model", args.runtime, args.detector, models[name],
-                       "--preset", "document", "--batch", manifest]
+                       "--preset", args.preset, "--batch", manifest]
             start = perf_counter()
             result = subprocess.run(command, check=True, env=environment, text=True, capture_output=True)
             elapsed[name].append(perf_counter() - start)
@@ -149,7 +150,7 @@ def main():
             if name in quality and scores != quality[name]:
                 raise ValueError(f"{name} produced different quality results on repeat")
             quality[name] = scores
-            if args.dataset == "casia" and trial == 0:
+            if args.dataset == "casia" and args.preset == "document" and trial == 0:
                 widest[name] = evaluate(cases, list(widest_regions(rows)), normalize_text)
     for name, scores in quality.items():
         scores.update(recognizer_bytes=models[name].stat().st_size, batch_median_seconds=median(elapsed[name]))
@@ -159,7 +160,8 @@ def main():
             "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8",
         )
         quality["tesseract"] = evaluate(cases, rows, normalize_text)
-    report = {"dataset": dataset, "revision": revision, "offsets": offsets, "lines": len(cases), "models": quality}
+    report = {"dataset": dataset, "revision": revision, "offsets": offsets,
+              "preset": args.preset, "lines": len(cases), "models": quality}
     if widest:
         report["widest_region_only"] = widest
     print(json.dumps(report, indent=2))

@@ -36,7 +36,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const input = page.locator("input[type=file]");
   const button = page.getByRole("button", { name: "Recognize" });
   assert.equal(await page.locator("select").inputValue(), "document");
-  for (const preset of ["fast", "document", "form"]) {
+  for (const preset of ["fast", "document", "form", "line"]) {
     await page.locator("select").selectOption(preset);
     await input.setInputFiles(resolve(image));
     await button.click();
@@ -52,6 +52,10 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   if (pdf) {
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));
     await input.setInputFiles(resolve(pdf));
+    await button.click();
+    await page.waitForFunction(() => !document.querySelector("button").disabled);
+    assert.match(await page.locator("#status").textContent(), /image cropped to one text line/);
+    await page.locator("select").selectOption("form");
     await button.click();
     await page.waitForFunction(() => !document.querySelector("button").disabled);
     assert.equal(await page.locator("#status").textContent(), "Recognition complete.");

@@ -161,6 +161,25 @@ python3 benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
 
 将输出目录改为 `.assets/casia/confirmation` 并追加 `--casia-confirmation`，即可复跑第二组。
 
+### 单行预设
+
+对裁成一行的从左到右图像，Linux CLI 使用 `--preset line`，JavaScript 使用 `preset: "line"`，MoonBit 网页 SDK 使用 `preset=Line`。预设按框的宽度判断重叠区域，保留分开的片段，从左到右返回文字和坐标。
+
+```sh
+./moonglyph-ocr cropped-line.png --preset line --recognizer-model ./PP-OCRv6_rec_small.onnx
+```
+
+使用相同的两组 CASIA 行图、检测模型、识别模型和字符计分口径。单行预设是引擎实际输出，复跑时给评测脚本追加 `--preset line`。
+
+| 字符错误率 | 文档预设 | 单行预设 |
+| --- | ---: | ---: |
+| 第一组，Tiny | 16.48% | 11.47% |
+| 第一组，Small | 9.62% | **4.46%** |
+| 第二组，Tiny | 18.97% | 15.90% |
+| 第二组，Small | 10.52% | **7.48%** |
+
+Small 的整行完全正确数从第一组的 56 行提升至 60 行，第二组从 33 行提升至 37 行，每组 128 行。
+
 ## 表格图片
 
 从 PubTabNet 派生评测集的固定归档顺序中各取前 6 张简单和复杂表格。样本共标注 717 个单元格，其中 6 张有合并单元格。按参考 HTML 中的单元格顺序拼接原文。除了字符错误率，也统计忽略顺序后匹配的词数占参考词数的比例。这个比例看的是文字保留程度，字符错误率还会受到行列读取顺序的影响。 [PubTabNet](https://github.com/ibm-aur-nlp/PubTabNet) · [表格样本固定修订](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)

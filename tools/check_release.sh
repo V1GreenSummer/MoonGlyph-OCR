@@ -148,9 +148,14 @@ for page in pages:
     assert line["bounds"]["right"] <= page["width"]
     assert line["bounds"]["bottom"] <= page["height"]
 PY
-for preset in fast document form; do
+for preset in fast document form line; do
   "$native/moonglyph-ocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
 done
+if "$native/moonglyph-ocr" "$output/image-only.pdf" --preset line 2>"$output/line-pdf.log"; then
+  echo 'The line preset accepted a PDF' >&2
+  exit 1
+fi
+grep -F 'expects an image cropped to one text line' "$output/line-pdf.log"
 if "$native/moonglyph-ocr" "$output/oversize.gif" 2>"$output/oversize-gif.log"; then
   echo 'Native OCR accepted an oversized GIF' >&2
   exit 1

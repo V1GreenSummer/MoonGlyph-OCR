@@ -223,7 +223,12 @@ export async function createBrowserOcr({
     recognize: source => enqueue(async () => (await getWorker()).call("image", sourceUrl(source))),
     recognizeTable: source => enqueue(async () => (await getWorker()).call("table", sourceUrl(source))),
     recognizeImageData: image => enqueue(async () => (await getWorker()).call("pixels", image)),
-    recognizePdf: (source, pdfOptions) => enqueue(() => recognizePdf(recognizePixels, source, pdfOptions)),
+    recognizePdf: (source, pdfOptions) => enqueue(() => {
+      if (options.preset === "line") {
+        throw new Error("The line preset expects an image cropped to one text line");
+      }
+      return recognizePdf(recognizePixels, source, pdfOptions);
+    }),
     close() {
       closing ??= pending.then(async () => {
         try {

@@ -48,6 +48,8 @@ pub fn is_table_alphabet(Array[String]) -> Bool
 
 pub fn keep_recovered_region(String, Float) -> Bool
 
+pub fn[T] line_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
+
 pub let max_encoded_image_bytes : Int32
 
 pub fn merge_tile_crops(Array[TextCrop], DetectionTile, Array[TextCrop]) -> Unit

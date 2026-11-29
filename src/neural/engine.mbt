@@ -26,6 +26,7 @@ pub struct Engine {
   priv anchor_layout : Bool
   priv section_layout : Bool
   priv row_layout : Bool
+  priv line_layout : Bool
   priv rotation : @vision.PageRotation
   priv orientation : Model?
   priv words : Bool
@@ -81,6 +82,7 @@ pub fn Engine::open(
   anchor_layout~ : Bool = false,
   section_layout~ : Bool = false,
   row_layout~ : Bool = false,
+  line_layout~ : Bool = false,
   rotation~ : @vision.PageRotation = Unrotated,
   orientation_path? : String,
   words~ : Bool = false,
@@ -138,6 +140,7 @@ pub fn Engine::open(
     anchor_layout,
     section_layout,
     row_layout,
+    line_layout,
     rotation,
     orientation,
     words,
@@ -376,13 +379,15 @@ fn Engine::recognize_detection(
     if text != "" && confidence >= 0.45F &&
       (!recovering || @vision.keep_recovered_region(text, confidence)) {
       regions.push({ text, bounds: crop.text_bounds(), confidence, words, })
-      if self.section_layout && !self.row_layout {
+      if self.section_layout && !self.row_layout && !self.line_layout {
         slopes.push(crop.baseline_slope())
       }
     }
   }
   stage("recognition")
-  if self.row_layout {
+  if self.line_layout {
+    @vision.line_order_by(regions, region => region.bounds)
+  } else if self.row_layout {
     @vision.row_order_by(regions, region => region.bounds)
   } else if self.section_layout {
     let ordered = @vision.sectioned_order_by(

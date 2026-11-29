@@ -94,8 +94,8 @@ export async function createOcr({
   recognizerLimit = preset === "fast" ? 768 : 1280,
   stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
-  if (!["fast", "document", "form"].includes(preset)) {
-    throw new RangeError("OCR preset must be fast, document, or form");
+  if (!["fast", "document", "form", "line"].includes(preset)) {
+    throw new RangeError("OCR preset must be fast, document, form, or line");
   }
   if (!Number.isInteger(detectorLimit) || detectorLimit < 32 || detectorLimit > 2048) {
     throw new RangeError("Detector limit must be an integer from 32 to 2048");
@@ -267,7 +267,9 @@ export async function createOcr({
       }
     }
     let ordered = regions;
-    if (preset === "form") {
+    if (preset === "line") {
+      ordered = core.lineOrder(regions.map(rectangle)).map(index => regions[index]);
+    } else if (preset === "form") {
       ordered = core.rowOrder(regions.map(rectangle)).map(index => regions[index]);
     } else if (sectionLayout) {
       const boxes = regions.map(rectangle);
@@ -283,6 +285,9 @@ export async function createOcr({
   function enqueue(preparePage, tableRequest = false) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
+      if (tableRequest && preset === "line") {
+        throw new Error("The line preset expects an image cropped to one text line");
+      }
       if (tableRequest && (table === undefined || orientation !== undefined || rotation !== 0)) {
         throw new Error("Table recognition requires the SLANet Plus model and an upright table image");
       }

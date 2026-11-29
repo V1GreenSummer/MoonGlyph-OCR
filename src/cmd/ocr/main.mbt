@@ -28,6 +28,7 @@ priv enum Preset {
   Fast
   Document
   Form
+  Line
 }
 
 ///|
@@ -77,7 +78,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx with one cropped upright table image for cell JSON.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400)."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -183,7 +184,8 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
             Some("fast") => Fast
             Some("document") => Document
             Some("form") => Form
-            _ => raise InvalidUsage("--preset requires fast, document, or form")
+            Some("line") => Line
+            _ => raise InvalidUsage("--preset requires fast, document, form, or line")
           }
           preset = Some(name)
           index += 1
@@ -281,12 +283,17 @@ async fn run_model(
           Some("document") => Some(Document)
           Some("fast") => Some(Fast)
           Some("form") => Some(Form)
+          Some("line") => Some(Line)
           None => None
-          Some(_) => raise InvalidUsage("MOONBIT_OCR_PRESET requires fast, document, or form")
+          Some(_) => raise InvalidUsage("MOONBIT_OCR_PRESET requires fast, document, form, or line")
         }
     }
     let rows = preset is Some(Form)
-    let document = preset is Some(Document) || rows
+    let line = preset is Some(Line)
+    let document = preset is Some(Document) || rows || line
+    if line && options.table_path is Some(_) {
+      raise InvalidUsage("the line preset expects an image cropped to one text line")
+    }
     let detector_limit = match @env.get_env_var("MOONBIT_OCR_DETECTOR_LIMIT") {
       Some(value) => @string.parse_int(value)
       None if document => 1792
@@ -311,7 +318,7 @@ async fn run_model(
     }
     let section_layout = match @env.get_env_var("MOONBIT_OCR_SECTION_LAYOUT") {
       Some(value) => value == "1"
-      None => document
+      None => document && !line
     }
     let mut previous = @env.now()
     fn stage(name : String) -> Unit {
@@ -337,6 +344,7 @@ async fn run_model(
         Some("anchored"),
       section_layout~,
       row_layout=rows,
+      line_layout=line,
       rotation=options.rotation,
       orientation_path?=options.orientation_path,
       words=options.words || options.table_path is Some(_),
@@ -372,6 +380,9 @@ async fn run_model(
           )
           @utf8.encode((layout.to_json().stringify() + "\n")[:])
         } else if is_pdf(input) {
+          if line {
+            raise InvalidUsage("the line preset expects an image cropped to one text line")
+          }
           if format is AnnotatedPng {
             raise PdfFailure(
               "PDF output supports text and JSON; --png expects an image",
@@ -427,7 +438,7 @@ async fn run_model(
         true
       }
       Batch(manifest) =>
-        run_batch(engine, manifest, detector_limit, tile_size, options.pdf_raster_long_edge, stage)
+        run_batch(engine, manifest, detector_limit, tile_size, options.pdf_raster_long_edge, line, stage)
     }
   } catch {
     InvalidBatch(message) => {
@@ -473,6 +484,7 @@ async fn run_batch(
   detector_limit : Int32,
   tile_size : Int32?,
   pdf_raster_long_edge : Int32,
+  line : Bool,
   stage : (String) -> Unit,
 ) -> Bool {
   guard @json.parse(@fs.read_file_to_string(manifest)) is Array(entries) &&
@@ -493,6 +505,9 @@ async fn run_batch(
       let bytes = read_encoded_file(path)
       stage("file read")
       if is_pdf(bytes) {
+        if line {
+          raise InvalidUsage("the line preset expects an image cropped to one text line")
+        }
         let pages = recognize_pdf(bytes, pdf_raster_long_edge, page => {
           engine.recognize(page, detector_limit~, tile_size?, stage~)
         })
