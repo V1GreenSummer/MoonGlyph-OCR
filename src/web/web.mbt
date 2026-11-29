@@ -45,8 +45,45 @@ pub fn table_input(page : @image.ImageData) -> JsInput {
 }
 
 ///|
-extern "js" fn invalid_table(message : String) -> String =
+extern "js" fn invalid_table(message : String) -> @vision.TableLayout =
   #| message => { throw Object.assign(new Error(message), { name: "TableDecodeError" }); }
+
+///|
+#export_name("tableSequenceLimitError")
+pub fn table_sequence_limit_error() -> String {
+  @vision.table_sequence_limit_error
+}
+
+///|
+#export_name("tableRecoverySplits")
+pub fn table_recovery_splits(page : @image.ImageData) -> FixedArray[Int] {
+  FixedArray::from_array(@vision.table_recovery_splits(page))
+}
+
+///|
+extern "js" fn invalid_table_split(message : String) -> FixedArray[@image.ImageData] =
+  #| message => { throw Object.assign(new Error(message), { name: "TableDecodeError" }); }
+
+///|
+#export_name("cropTableSegments")
+pub fn crop_table_segments(page : @image.ImageData, split : Int) -> FixedArray[@image.ImageData] {
+  let (upper, lower) = @vision.crop_table_segments(page, split) catch {
+    @vision.InvalidTable(message) => return invalid_table_split(message)
+  }
+  [upper, lower]
+}
+
+///|
+#export_name("joinTableSegments")
+pub fn join_table_segments(
+  upper : @vision.TableLayout,
+  lower : @vision.TableLayout,
+  split : Int,
+) -> @vision.TableLayout {
+  @vision.join_table_segments(upper, lower, split) catch {
+    @vision.InvalidTable(message) => invalid_table(message)
+  }
+}
 
 ///|
 #export_name("tableDetectorInput")
@@ -108,7 +145,22 @@ pub fn decode_table(
   left : Int32,
   top : Int32,
 ) -> String {
-  let layout = @vision.decode_table(
+  serialize_table(
+    decode_table_layout(page, probabilities, coordinates, labels, image_coordinates),
+    texts, boxes, left, top,
+  )
+}
+
+///|
+#export_name("decodeTableLayout")
+pub fn decode_table_layout(
+  page : @image.ImageData,
+  probabilities : FloatBuffer,
+  coordinates : FloatBuffer,
+  labels : Array[String],
+  image_coordinates : Bool,
+) -> @vision.TableLayout {
+  @vision.decode_table(
     borrow_floats(probabilities)[:],
     borrow_floats(coordinates)[:],
     labels,
@@ -116,8 +168,19 @@ pub fn decode_table(
     height=page.height,
     image_coordinates~,
   ) catch {
-    @vision.InvalidTable(message) => return invalid_table(message)
+    @vision.InvalidTable(message) => invalid_table(message)
   }
+}
+
+///|
+#export_name("serializeTable")
+pub fn serialize_table(
+  layout : @vision.TableLayout,
+  texts : FixedArray[String],
+  boxes : FixedArray[FixedArray[Int]],
+  left : Int,
+  top : Int,
+) -> String {
   let words = []
   for index, text in texts {
     let rectangle = boxes[index]

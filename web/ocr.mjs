@@ -212,6 +212,28 @@ export async function createOcr({
   }
 
   async function tableLayout(page, regions, [left, top] = [0, 0]) {
+    let layout;
+    try {
+      layout = await tableLayoutOnce(page);
+    } catch (error) {
+      if (error.name !== "TableDecodeError" || error.message !== core.tableSequenceLimitError()) throw error;
+      for (const split of core.tableRecoverySplits(page)) {
+        const [upper, lower] = core.cropTableSegments(page, split);
+        try {
+          layout = core.joinTableSegments(await tableLayoutOnce(upper), await tableLayoutOnce(lower), split);
+          break;
+        } catch (failure) {
+          if (failure.name !== "TableDecodeError") throw failure;
+        }
+      }
+      if (layout === undefined) throw error;
+    }
+    const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
+    return JSON.parse(core.serializeTable(layout, parts.map(part => part.text),
+      parts.map(({ bounds }) => [bounds.left, bounds.top, bounds.right, bounds.bottom]), left, top));
+  }
+
+  async function tableLayoutOnce(page) {
     const input = core.tableInput(page);
     const tensor = new runtime.Tensor("float32", input.data, input.dims);
     let outputs;
@@ -225,11 +247,8 @@ export async function createOcr({
           scores.dims[1] !== points.dims[1] || scores.dims[1] < 1 || scores.dims[1] > 512) {
         throw new Error("Invalid SLANet output shapes");
       }
-      const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
-      return JSON.parse(core.decodeTable(page, scores.data, points.data, tableLabels,
-        parts.map(part => part.text), parts.map(({ bounds }) =>
-          [bounds.left, bounds.top, bounds.right, bounds.bottom]), tableCoordinates === "image",
-        left, top));
+      return core.decodeTableLayout(page, scores.data, points.data, tableLabels,
+        tableCoordinates === "image");
     } finally {
       try {
         for (const output of Object.values(outputs ?? {})) output.dispose();

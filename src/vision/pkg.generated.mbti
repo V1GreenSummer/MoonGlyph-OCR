@@ -26,6 +26,8 @@ pub fn crop_bgr(@image.ImageData, TextCrop, width~ : Int32, height~ : Int32, pad
 
 pub fn crop_table_region(@image.ImageData, @moonglyph-ocr.Box) -> @image.ImageData raise TableDecodeError
 
+pub fn crop_table_segments(@image.ImageData, Int32) -> (@image.ImageData, @image.ImageData) raise TableDecodeError
+
 pub fn ctc(Array[Float], Array[String]) -> (String, Float)
 
 pub fn decode_model_text(Array[Float], Int32, Array[String]) -> (String, Float)?
@@ -49,6 +51,8 @@ pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool) -> Mode
 pub fn empty_detection_retry(Int32, Int32, Int32, Int32) -> (Int32, Int32)?
 
 pub fn is_table_alphabet(Array[String]) -> Bool
+
+pub fn join_table_segments(TableLayout, TableLayout, Int32) -> TableLayout raise TableDecodeError
 
 pub fn keep_recovered_region(String, Float) -> Bool
 
@@ -89,6 +93,10 @@ pub let table_detector_size : Int32
 pub fn table_input(@image.ImageData) -> Array[Float]
 
 pub let table_input_size : Int32
+
+pub fn table_recovery_splits(@image.ImageData) -> Array[Int32]
+
+pub let table_sequence_limit_error : String
 
 pub fn text_crops(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
 

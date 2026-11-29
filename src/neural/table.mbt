@@ -70,6 +70,29 @@ fn TableEngine::recognize_page(
   self : TableEngine,
   image : @image.ImageData,
 ) -> @vision.TableLayout raise {
+  self.recognize_page_once(image) catch {
+    @vision.InvalidTable(message) as error if message == @vision.table_sequence_limit_error => {
+      for split in @vision.table_recovery_splits(image) {
+        let (upper, lower) = @vision.crop_table_segments(image, split)
+        let layout = @vision.join_table_segments(
+          self.recognize_page_once(upper), self.recognize_page_once(lower), split,
+        ) catch {
+          @vision.InvalidTable(_) => continue
+          failure => raise failure
+        }
+        return layout
+      }
+      raise error
+    }
+    error => raise error
+  }
+}
+
+///|
+fn TableEngine::recognize_page_once(
+  self : TableEngine,
+  image : @image.ImageData,
+) -> @vision.TableLayout raise {
   let size = @vision.table_input_size.to_int64()
   let input = @tensor.Tensor::from_f32(
     self.runtime,

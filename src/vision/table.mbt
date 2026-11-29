@@ -81,6 +81,9 @@ pub impl Show for TableDecodeError with fn output(self, logger) {
 pub let table_input_size : Int32 = 488
 
 ///|
+pub let table_sequence_limit_error : String = "table model reached its structure token limit"
+
+///|
 pub fn is_table_alphabet(labels : Array[String]) -> Bool {
   labels.length() == 48 && labels.contains("<td></td>")
 }
@@ -256,7 +259,13 @@ pub fn decode_table(
       row_count += 1
     }
   }
-  guard ended else { raise InvalidTable("incomplete table structure") }
+  guard ended else {
+    // SLANet exports 501 positions when the autoregressive loop runs out.
+    if steps >= 501 {
+      raise InvalidTable(table_sequence_limit_error)
+    }
+    raise InvalidTable("incomplete table structure")
+  }
   let cells : Array[TableCell] = []
   let occupied_until : Array[Int32] = []
   let mut row = -1
