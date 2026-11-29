@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 5 ]; then
-  echo 'Usage: sh tools/package_web.sh WEB_BUILD DETECTOR.ort RECOGNIZER.ort RUNTIME_LICENSE_DIR OUT.tar.gz' >&2
+if [ "$#" -lt 5 ] || [ "$#" -gt 6 ]; then
+  echo 'Usage: sh tools/package_web.sh WEB_BUILD DETECTOR.ort RECOGNIZER.ort RUNTIME_LICENSE_DIR OUT.tar.gz [PDFJS_DIST]' >&2
   exit 2
 fi
 
@@ -29,7 +29,7 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 bundle=$stage/bundle
 mkdir -m 755 -- "$bundle" "$bundle/models"
-for name in browser.mjs vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
+for name in browser.mjs ocr-worker.mjs vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
   if [ ! -s "$build/$name" ]; then
     echo "Incomplete web build: $build/$name" >&2
     exit 2
@@ -37,19 +37,24 @@ for name in browser.mjs vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs or
   install -m 644 -- "$build/$name" "$bundle/$name"
 done
 install -m 644 -- "$tools/../web/index.html" "$tools/../web/demo.mjs" "$bundle"
+if [ "$#" -eq 6 ]; then
+  sh "$tools/stage_pdfjs.sh" "$6" "$bundle/pdfjs"
+  sed -i 's/<form>/<form data-pdf>/' "$bundle/index.html"
+fi
 install -m 644 -- "$2" "$bundle/models/PP-OCRv6_det_tiny.ort"
 install -m 644 -- "$3" "$bundle/models/PP-OCRv6_rec_tiny.ort"
 sh "$tools/stage_notices.sh" "$bundle" "$4" web
 cat > "$bundle/README.txt" <<'README'
 From the extracted directory, run python3 -m http.server 8000 --bind 127.0.0.1
 and open http://127.0.0.1:8000/. The page and its OCR models are served locally.
-Choose an image and the Fast or Document preset, then click Recognize.
+Choose an image or PDF, when available, and select Recognize.
 
 For SDK integration, import createBrowserOcr from browser.mjs.
 See demo.mjs and licenses/THIRD_PARTY.md.
 README
 chmod 644 -- "$bundle/README.txt"
-(cd "$bundle" && sha256sum -- ./*.mjs ./*.wasm ./models/*.ort > SHA256SUMS)
+(cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 |
+  sort -z | xargs -0 sha256sum -- > SHA256SUMS)
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
   -C "$bundle" -cf "$stage/package.tar" .
 gzip -n -6 -- "$stage/package.tar"

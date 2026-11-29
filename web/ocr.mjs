@@ -6,7 +6,8 @@ function checkByteLength(length, limit) {
   if (length > limit) throw new RangeError("Encoded image exceeds 64 MiB");
 }
 
-async function bytes(source, limit = Infinity) {
+async function bytes(source, limit = Infinity, signal) {
+  signal?.throwIfAborted();
   if (source instanceof Uint8Array || source instanceof ArrayBuffer) {
     checkByteLength(source.byteLength, limit);
     return source instanceof Uint8Array ? source : new Uint8Array(source);
@@ -18,10 +19,13 @@ async function bytes(source, limit = Infinity) {
   if (typeof source !== "string" && !(source instanceof URL)) {
     throw new TypeError("Expected typed bytes, a Blob, or a URL");
   }
-  const response = await fetch(source);
+  const response = await fetch(source, { signal });
   if (!response.ok) throw new Error("OCR asset download failed (" + response.status + ")");
   if (limit === Infinity || response.body === null) {
-    return new Uint8Array(await response.arrayBuffer());
+    checkByteLength(Number(response.headers.get("content-length")), limit);
+    const encoded = new Uint8Array(await response.arrayBuffer());
+    checkByteLength(encoded.byteLength, limit);
+    return encoded;
   }
   const reader = response.body.getReader();
   const chunks = [];
@@ -48,6 +52,10 @@ async function bytes(source, limit = Infinity) {
     offset += chunk.byteLength;
   }
   return encoded;
+}
+
+export function readOcrInput(source, signal) {
+  return bytes(source, maxEncodedImageBytes, signal);
 }
 
 async function openModel(runtime, model, options) {
@@ -79,15 +87,15 @@ async function runModel(runtime, session, input, decode) {
 /** Create an offline OCR engine once its models and the WASM runtime have loaded. */
 export async function createOcr({
   core, runtime, detector, recognizer, alphabet, centeredDetector = true, preset = "fast",
-  detectorLimit = preset === "document" ? 1792 : 768,
+  detectorLimit = preset === "fast" ? 768 : 1792,
   tileSize = 0, anchorLayout = false, sessionOptions = {},
   allowedChars, beamSearch = false, sectionLayout = preset === "document",
   rotation = 0, orientationModel, words = false,
-  recognizerLimit = preset === "document" ? 1280 : 768,
-  stripHeight = preset === "document" && tileSize === 0 ? 320 : 0,
+  recognizerLimit = preset === "fast" ? 768 : 1280,
+  stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
-  if (preset !== "fast" && preset !== "document") {
-    throw new RangeError("OCR preset must be fast or document");
+  if (!["fast", "document", "form"].includes(preset)) {
+    throw new RangeError("OCR preset must be fast, document, or form");
   }
   if (!Number.isInteger(detectorLimit) || detectorLimit < 32 || detectorLimit > 2048) {
     throw new RangeError("Detector limit must be an integer from 32 to 2048");
@@ -234,7 +242,9 @@ export async function createOcr({
       }
       const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
       let ordered = regions;
-      if (sectionLayout) {
+      if (preset === "form") {
+        ordered = core.rowOrder(regions.map(rectangle)).map(index => regions[index]);
+      } else if (sectionLayout) {
         const boxes = regions.map(rectangle);
         const texts = regions.map(({ text }) => text);
         const order = core.sectionOrderWithSlope?.(boxes, texts, slopes) ?? core.sectionOrder(boxes, texts);
@@ -258,7 +268,7 @@ export async function createOcr({
 
   return {
     recognize(encoded) {
-      return enqueue(async () => core.decodePage(await bytes(encoded, maxEncodedImageBytes)));
+      return enqueue(async () => core.decodePage(await readOcrInput(encoded)));
     },
     recognizeImageData({ width, height, data }) {
       return enqueue(() => {

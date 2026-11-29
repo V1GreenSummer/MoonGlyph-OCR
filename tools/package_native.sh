@@ -71,6 +71,9 @@ fi
 Run ./moonglyph-ocr image.png --json to recognize an image.
 Add --words to include word rectangles or use --png to draw the boxes.
 
+Run ./moonglyph-ocr document.pdf --words to get page-by-page results.
+PDF inputs require Poppler tools (pdfinfo and pdftoppm) on PATH.
+
 The Document preset is used by default. For faster OCR on simple images:
 ./moonglyph-ocr image.png --preset fast --words
 

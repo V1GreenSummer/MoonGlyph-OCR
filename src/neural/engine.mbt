@@ -25,6 +25,7 @@ pub struct Engine {
   priv centered_detector : Bool
   priv anchor_layout : Bool
   priv section_layout : Bool
+  priv row_layout : Bool
   priv rotation : @vision.PageRotation
   priv orientation : Model?
   priv words : Bool
@@ -78,6 +79,7 @@ pub fn Engine::open(
   centered_detector~ : Bool = false,
   anchor_layout~ : Bool = false,
   section_layout~ : Bool = false,
+  row_layout~ : Bool = false,
   rotation~ : @vision.PageRotation = Unrotated,
   orientation_path? : String,
   words~ : Bool = false,
@@ -133,6 +135,7 @@ pub fn Engine::open(
     centered_detector,
     anchor_layout,
     section_layout,
+    row_layout,
     rotation,
     orientation,
     words,
@@ -345,13 +348,15 @@ fn Engine::recognize_page(
     let (text, confidence, words) = self.read_region(image, crop)
     if text != "" && confidence >= 0.45F {
       regions.push({ text, bounds: crop.text_bounds(), confidence, words, })
-      if self.section_layout {
+      if self.section_layout && !self.row_layout {
         slopes.push(crop.baseline_slope())
       }
     }
   }
   stage("recognition")
-  if self.section_layout {
+  if self.row_layout {
+    @vision.row_order_by(regions, region => region.bounds)
+  } else if self.section_layout {
     let ordered = @vision.sectioned_order_by(
       Array::makei(regions.length(), index => index),
       index => regions[index].bounds,

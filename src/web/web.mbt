@@ -266,6 +266,19 @@ pub fn section_order(
 }
 
 ///|
+#export_name("rowOrder")
+pub fn row_order(boxes : FixedArray[FixedArray[Int32]]) -> FixedArray[Int32] {
+  let sorted = @vision.row_order_by(
+    Array::makei(boxes.length(), index => index),
+    index => {
+      let box = boxes[index]
+      @ocr.Box::new(box[0], box[1], box[2], box[3])
+    },
+  )
+  FixedArray::makei(sorted.length(), index => sorted[index])
+}
+
+///|
 #export_name("sectionOrderWithSlope")
 pub fn section_order_with_slope(
   boxes : FixedArray[FixedArray[Int32]],

@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
-const [, , modules, browser, site, image, expected] = process.argv;
+const [, , modules, browser, site, image, expected, ...pdfs] = process.argv;
 if (!expected) {
-  throw new Error("Usage: smoke_browser_client.mjs NODE_MODULES BROWSER|- SITE IMAGE EXPECTED_TEXT");
+  throw new Error("Usage: smoke_browser_client.mjs NODE_MODULES BROWSER|- SITE IMAGE EXPECTED_TEXT [PDF ...]");
 }
+const pdfBytes = await Promise.all(pdfs.map(async path => Array.from(await readFile(path))));
 const root = resolve(site);
 const routes = new Map([
   ["/", join(root, "index.html")],
   ["/client.mjs", join(root, "client.mjs")],
   ["/sample.png", resolve(image)],
 ]);
+if (pdfs.length) {
+  for (const asset of ["pdf.mjs", "pdf.worker.mjs"]) {
+    routes.set("/ocr/pdfjs/" + asset, join(root, "ocr", "pdfjs", asset));
+  }
+}
 for (const asset of [
-  "browser.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
+  "browser.mjs", "ocr-worker.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
   "models/PP-OCRv6_det_tiny.ort", "models/PP-OCRv6_rec_tiny.ort",
 ]) {
@@ -35,8 +42,24 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
   await page.getByRole("button", { name: "Recognize" }).click();
   await page.getByRole("status").getByText("Recognition complete.").waitFor();
   const fromFile = JSON.parse(await page.locator("pre").textContent());
-  const outputs = await page.evaluate(async () => {
-    const { openOcr, readBytes, readUrl, closeOcr } = await import("/client.mjs");
+  for (const pdf of pdfs) {
+    await page.locator("input[type=file]").setInputFiles(resolve(pdf));
+    await page.getByRole("button", { name: "Recognize" }).click();
+    await page.waitForFunction(() => !document.querySelector("button[type=submit]").disabled);
+    assert.equal(await page.getByRole("status").textContent(), "Recognition complete.");
+    const pages = JSON.parse(await page.locator("pre").textContent());
+    assert.equal(pages.length, 2);
+    for (const [index, page] of pages.entries()) {
+      assert.equal(page.page, index + 1);
+      assert.ok(page.width > 0 && page.height > 0);
+      const line = page.regions.find(region => region.text.includes(expected));
+      assert.ok(line, "expected text on every PDF page");
+      assert.ok(line.bounds.right <= page.width && line.bounds.bottom <= page.height);
+      assert.ok(line.words.length > 0);
+    }
+  }
+  const outputs = await page.evaluate(async (documents) => {
+    const { openOcr, readBytes, readUrl, readPdf, closeOcr } = await import("/client.mjs");
     const engine = await openOcr("/ocr/browser.mjs");
     const bytes = new Uint8Array(await (await fetch("/sample.png")).arrayBuffer());
     try {
@@ -45,8 +68,30 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     } catch (error) {
       if (error.message === "bad image produced a result") throw error;
     }
+    for (const pdf of documents) {
+      let rejected = false;
+      try {
+        await readBytes(engine, new Uint8Array(pdf));
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) throw new Error("PDF bytes unexpectedly produced an OCR result");
+    }
+    if (documents.length) {
+      let rejected = false;
+      try {
+        await readPdf(engine, new TextEncoder().encode("%PDF-1.7\ninvalid"));
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) throw new Error("Invalid PDF unexpectedly produced an OCR result");
+    }
     const pending = [readBytes(engine, bytes), readUrl(engine, "/sample.png")];
-    await Promise.all([...pending, closeOcr(engine)]);
+    const finalPdf = documents.length ? readPdf(engine, new Uint8Array(documents[0])) : undefined;
+    await Promise.all([...pending, finalPdf, closeOcr(engine)]);
+    if (finalPdf && JSON.parse(await finalPdf).length !== 2) {
+      throw new Error("Closing the engine did not finish queued PDF pages");
+    }
     const results = await Promise.all(pending);
     try {
       await readBytes(engine, bytes);
@@ -55,7 +100,7 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
       if (error.message === "closed engine produced a result") throw error;
     }
     return results.map(text => JSON.parse(text));
-  });
+  }, pdfBytes);
   assert.deepEqual(outputs, [fromFile, fromFile]);
   const line = fromFile.find(region => region.text.includes(expected));
   assert.ok(line);

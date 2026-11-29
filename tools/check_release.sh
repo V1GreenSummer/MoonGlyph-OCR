@@ -58,7 +58,7 @@ rec=$output/ort-weights/PP-OCRv6_rec_tiny.ort
 sh tools/package_native.sh "$ocr" "$runtime" "$det" "$rec" \
   "$output/ort-notices" "$output/moonglyph-ocr-linux-x86_64.tar.gz"
 sh tools/package_web.sh "$output/web-build" "$det" "$rec" \
-  "$output/ort-notices" "$output/moonglyph-ocr-web.tar.gz"
+  "$output/ort-notices" "$output/moonglyph-ocr-web.tar.gz" "$output/node_modules/pdfjs-dist"
 
 mkdir -- "$output/native-package" "$output/web-package"
 tar -xzf "$output/moonglyph-ocr-linux-x86_64.tar.gz" -C "$output/native-package"
@@ -78,15 +78,43 @@ image = Image.new("RGB", (700, 180), "white")
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 54)
 ImageDraw.Draw(image).text((38, 56), "Open text 2026", font=font, fill="black")
 image.save(output / "smoke.png")
+Image.init()
+image.save(output / "image-only.pdf", save_all=True, append_images=[image])
+(output / "broken.pdf").write_bytes(b"%PDF-1.7\ninvalid")
 Image.new("P", (4200, 4000)).save(output / "oversize.gif")
 with (output / "oversize.bin").open("wb") as f:
     f.truncate(64 * 1024 * 1024 + 1)
 (output / "batch.json").write_text(json.dumps([
-    str(output / "oversize.gif"), str(output / "smoke.png"),
+    str(output / "oversize.gif"), str(output / "image-only.pdf"), str(output / "smoke.png"),
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
-for preset in fast document; do
+"$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
+"$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
+cmp "$output/pdf.json" "$output/pdf-stdin.json"
+{ printf '\n'; cat "$output/image-only.pdf"; } |
+  "$native/moonglyph-ocr" --words >"$output/pdf-prefixed.json"
+cmp "$output/pdf.json" "$output/pdf-prefixed.json"
+if "$native/moonglyph-ocr" "$output/broken.pdf" --json >"$output/broken.json" 2>"$output/pdf.log"; then
+  echo 'Native OCR accepted a broken PDF' >&2
+  exit 1
+fi
+test ! -s "$output/broken.json"
+grep -F 'pdfinfo:' "$output/pdf.log"
+python - "$output/pdf.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as result:
+    pages = json.load(result)["pages"]
+assert [page["page"] for page in pages] == [1, 2]
+for page in pages:
+    line = next(region for region in page["regions"] if "Open text 2026" in region["text"])
+    assert line["words"]
+    assert line["bounds"]["right"] <= page["width"]
+    assert line["bounds"]["bottom"] <= page["height"]
+PY
+for preset in fast document form; do
   "$native/moonglyph-ocr" "$output/smoke.png" --preset "$preset" | grep -F 'Open text 2026'
 done
 if "$native/moonglyph-ocr" "$output/oversize.gif" 2>"$output/oversize-gif.log"; then
@@ -108,12 +136,13 @@ import json
 import sys
 
 with open(sys.argv[1]) as output:
-    first, second = map(json.loads, output)
+    first, second, third = map(json.loads, output)
 assert "4200" in first["error"]
-assert any("Open text 2026" in region["text"] for region in second["regions"])
+assert [page["page"] for page in second["pages"]] == [1, 2]
+assert any("Open text 2026" in region["text"] for region in third["regions"])
 PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
-  "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin"
+  "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" "$output/image-only.pdf"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
-  "$output/browser-client" "$output/smoke.png" 'Open text 2026'
+  "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"

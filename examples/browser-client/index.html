@@ -3,36 +3,54 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MoonBit app using MoonGlyph OCR</title>
-<h1>Read text from an image</h1>
+<h1>Read text from a file</h1>
 <form>
-  <label>Image <input type="file" name="image" accept="image/*" required></label>
+  <label>File <input type="file" name="image" accept="image/*" required></label>
   <button type="submit">Recognize</button>
+  <button type="button" id="cancel" hidden>Cancel</button>
 </form>
 <p role="status"></p>
 <pre></pre>
 <script type="module">
-  import { openOcr, readFile } from "./client.mjs";
+  import { openOcr, readFile, readPdfWithProgress } from "./client.mjs";
 
   const form = document.querySelector("form");
+  if (form.hasAttribute("data-pdf")) form.elements.image.accept += ",.pdf,application/pdf";
   const button = form.querySelector("button");
   const status = document.querySelector("[role=status]");
+  const cancel = document.querySelector("#cancel");
   let engine;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = form.elements.image.files[0];
     if (!file) return;
+    const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (pdf && !form.hasAttribute("data-pdf")) {
+      status.textContent = "PDF recognition requires the browser package with PDF.js.";
+      return;
+    }
+    const controller = pdf ? new AbortController() : undefined;
+    cancel.hidden = !pdf;
+    cancel.onclick = () => controller?.abort();
     button.disabled = true;
     status.textContent = "Recognizing…";
     const output = document.querySelector("pre");
     output.textContent = "";
     try {
       engine ??= await openOcr("./ocr/browser.mjs");
-      const regions = JSON.parse(await readFile(engine, file));
-      output.textContent = JSON.stringify(regions, null, 2);
-      status.textContent = regions.length ? "Recognition complete." : "No text found.";
+      const results = JSON.parse(await (pdf
+        ? readPdfWithProgress(engine, file, controller, (page, total) => {
+            status.textContent = "Recognized " + page + " of " + total + " pages…";
+          })
+        : readFile(engine, file)));
+      output.textContent = JSON.stringify(results, null, 2);
+      const hasText = pdf ? results.some(page => page.regions.length > 0) : results.length > 0;
+      status.textContent = hasText ? "Recognition complete." : "No text found.";
     } catch (error) {
-      status.textContent = error.message ?? String(error);
+      status.textContent = controller?.signal.aborted ? "Recognition cancelled." : error.message ?? String(error);
     } finally {
+      cancel.hidden = true;
+      cancel.onclick = null;
       button.disabled = false;
     }
   });

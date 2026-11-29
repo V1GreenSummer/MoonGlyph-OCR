@@ -36,6 +36,42 @@ pub fn read_url(
 }
 
 ///|
+#export_name("readPdf")
+pub fn read_pdf(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let pages = engine.recognize_pdf(
+      file,
+      pdf_module_url="./ocr/pdfjs/pdf.mjs",
+      pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+    )
+    ToJson::to_json(pages).stringify()
+  })
+}
+
+///|
+#export_name("readPdfWithProgress")
+pub fn read_pdf_with_progress(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+  cancellation : @browser.PdfCancellation,
+  report : (Int32, Int32) -> Unit,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(() => {
+    let pages = engine.recognize_pdf(
+      file,
+      pdf_module_url="./ocr/pdfjs/pdf.mjs",
+      pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+      cancellation~,
+      on_page=(page, total) => report(page.page, total),
+    )
+    ToJson::to_json(pages).stringify()
+  })
+}
+
+///|
 #export_name("closeOcr")
 pub fn close_ocr(engine : @browser.Engine) -> @js_async.Promise[Unit] {
   @js_async.Promise::from_async(() => engine.close())

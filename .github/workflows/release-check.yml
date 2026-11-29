@@ -29,7 +29,23 @@ jobs:
           moon test --target js --deny-warn
       - name: Build, pack and test with full ONNX runtimes
         run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
           python -m pip install 'onnxruntime==1.30.0' 'onnx==1.23.2' 'Pillow==12.2.0'
-          npm install --prefix .assets/ci --save-exact onnxruntime-web@1.30.0 playwright-core@1.65.1
+          npm install --prefix .assets/ci --omit=optional --save-exact onnxruntime-web@1.30.0 playwright-core@1.65.1 pdfjs-dist@6.5.438
           node .assets/ci/node_modules/playwright-core/cli.js install --with-deps chromium
           sh tools/check_release.sh .assets/ci
+      - name: Prepare archive checksums
+        working-directory: .assets/ci
+        run: sha256sum moonglyph-ocr-linux-x86_64.tar.gz moonglyph-ocr-web.tar.gz > SHA256SUMS
+      - name: Publish checked build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonglyph-ocr-packages
+          path: |
+            .assets/ci/moonglyph-ocr-linux-x86_64.tar.gz
+            .assets/ci/moonglyph-ocr-web.tar.gz
+            .assets/ci/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true

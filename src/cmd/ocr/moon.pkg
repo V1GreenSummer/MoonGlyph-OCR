@@ -2,8 +2,10 @@ import {
   "V1GreenSummer/moonglyph-ocr" @pipeline,
   "V1GreenSummer/moonglyph-ocr/neural",
   "V1GreenSummer/moonglyph-ocr/vision",
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs" @async_fs,
   "moonbitlang/core/async/io",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
@@ -18,6 +20,10 @@ supported_targets = "native"
 
 options(
   "allow-experimental-packages": [
-    "moonbitlang/core/async/fs", "moonbitlang/core/async/io", "moonbitlang/core/async/stdio",
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/io",
+    "moonbitlang/core/async/process",
+    "moonbitlang/core/async/stdio",
   ],
 )

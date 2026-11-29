@@ -12,6 +12,43 @@ priv struct Placed[T] {
 }
 
 ///|
+/// Read aligned fields from left to right within each visual row.
+pub fn[T] row_order_by(items : Array[T], bounds : (T) -> @ocr.Box) -> Array[T] {
+  let positions = items.map(value => { value, bounds: bounds(value), anchor: false })
+  positions.sort_by((a, b) => {
+    let first = a.bounds
+    let second = b.bounds
+    (first.top + first.bottom, first.left).compare(
+      (second.top + second.bottom, second.left),
+    )
+  })
+  let ordered = []
+  let row = []
+  let mut center_sum = 0.0
+  let mut height_sum = 0.0
+  for item in positions {
+    let box = item.bounds
+    let center = (box.top + box.bottom).to_double() * 0.5
+    let height = (box.bottom - box.top).to_double()
+    if !row.is_empty() {
+      let count = row.length().to_double()
+      let reference_height = height.min(height_sum / count).max(1.0)
+      if center - center_sum / count > reference_height * 0.8 {
+        append_row(row, ordered)
+        row.clear()
+        center_sum = 0.0
+        height_sum = 0.0
+      }
+    }
+    row.push(item)
+    center_sum += center
+    height_sum += height
+  }
+  append_row(row, ordered)
+  ordered
+}
+
+///|
 /// Order items according to the reading order of their bounds.
 /// If supplied, the first anchor_count items guide partitioning before the
 /// remaining items are assigned to those columns or sections.

@@ -684,3 +684,14 @@ test "DB localization keeps smaller margins than the recognizer crop at the page
   )
   assert_eq((text.left, text.top, text.right, text.bottom), (0, 17, 53, 33))
 }
+///|
+test "form layout keeps slightly misaligned field values on their rows" {
+  let boxes = [
+    @ocr.Box::new(110, 6, 170, 26),
+    @ocr.Box::new(12, 15, 65, 35),
+    @ocr.Box::new(100, 60, 161, 82),
+    @ocr.Box::new(9, 57, 59, 77),
+  ]
+  let order = @vision.row_order_by([0, 1, 2, 3], index => boxes[index])
+  assert_eq(order, [1, 0, 3, 2])
+}

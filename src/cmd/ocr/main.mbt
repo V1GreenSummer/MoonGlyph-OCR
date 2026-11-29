@@ -23,6 +23,7 @@ priv struct ModelOptions {
 priv enum Preset {
   Fast
   Document
+  Form
 }
 
 ///|
@@ -72,7 +73,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nNeural input defaults to stdin. Batch writes JSON lines to stdout."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form, --alphabet-file FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -150,7 +151,8 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
           let name : Preset = match options.get(index) {
             Some("fast") => Fast
             Some("document") => Document
-            _ => raise InvalidUsage("--preset requires fast or document")
+            Some("form") => Form
+            _ => raise InvalidUsage("--preset requires fast, document, or form")
           }
           preset = Some(name)
           index += 1
@@ -181,7 +183,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
       }
     }
     guard input is None && option != "" else {
-      raise InvalidUsage("expected one input image")
+    raise InvalidUsage("expected one input image or PDF")
     }
     input = Some(option)
   }
@@ -228,11 +230,13 @@ async fn run_model(
         match @env.get_env_var("MOONBIT_OCR_PRESET") {
           Some("document") => Some(Document)
           Some("fast") => Some(Fast)
+          Some("form") => Some(Form)
           None => None
-          Some(_) => raise InvalidUsage("MOONBIT_OCR_PRESET requires fast or document")
+          Some(_) => raise InvalidUsage("MOONBIT_OCR_PRESET requires fast, document, or form")
         }
     }
-    let document = preset is Some(Document)
+    let rows = preset is Some(Form)
+    let document = preset is Some(Document) || rows
     let detector_limit = match @env.get_env_var("MOONBIT_OCR_DETECTOR_LIMIT") {
       Some(value) => @string.parse_int(value)
       None if document => 1792
@@ -282,6 +286,7 @@ async fn run_model(
       anchor_layout=@env.get_env_var("MOONBIT_OCR_TILE_LAYOUT") ==
         Some("anchored"),
       section_layout~,
+      row_layout=rows,
       rotation=options.rotation,
       orientation_path?=options.orientation_path,
       words=options.words,
@@ -298,36 +303,51 @@ async fn run_model(
           read_encoded_file(path)
         }
         stage("file read")
-        let data = match format {
-          AnnotatedPng =>
-            engine.recognize_annotated(
-              input,
-              detector_limit~,
-              tile_size?,
-              stage~,
-            )
-          StructuredJson => {
-            let regions = engine.recognize(
-              input,
-              detector_limit~,
-              tile_size?,
-              stage~,
-            )
-            @utf8.encode((regions_json(regions).stringify() + "\n")[:])
+        let data = if is_pdf(input) {
+          if format is AnnotatedPng {
+            raise PdfFailure("PDF output supports text and JSON; --png expects an image")
           }
-          PlainText => {
-            let regions = engine.recognize(
-              input,
-              detector_limit~,
-              tile_size?,
-              stage~,
-            )
-            let builder = StringBuilder()
-            for region in regions {
-              builder.write_string(region.text)
-              builder.write_char('\n')
+          let pages = recognize_pdf(input, page => {
+            engine.recognize(page, detector_limit~, tile_size?, stage~)
+          })
+          let text = if format is StructuredJson {
+            ({ "pages": pages_json(pages) } : Json).stringify() + "\n"
+          } else {
+            document_text(pages)
+          }
+          @utf8.encode(text[:])
+        } else {
+          match format {
+            AnnotatedPng =>
+              engine.recognize_annotated(
+                input,
+                detector_limit~,
+                tile_size?,
+                stage~,
+              )
+            StructuredJson => {
+              let regions = engine.recognize(
+                input,
+                detector_limit~,
+                tile_size?,
+                stage~,
+              )
+              @utf8.encode((regions_json(regions).stringify() + "\n")[:])
             }
-            @utf8.encode(builder.to_string()[:])
+            PlainText => {
+              let regions = engine.recognize(
+                input,
+                detector_limit~,
+                tile_size?,
+                stage~,
+              )
+              let builder = StringBuilder()
+              for region in regions {
+                builder.write_string(region.text)
+                builder.write_char('\n')
+              }
+              @utf8.encode(builder.to_string()[:])
+            }
           }
         }
         match output {
@@ -372,19 +392,6 @@ async fn read_encoded_file(path : String) -> Bytes {
 }
 
 ///|
-async fn recognize_file(
-  engine : @neural.Engine,
-  path : String,
-  detector_limit : Int32,
-  tile_size : Int32?,
-  stage : (String) -> Unit,
-) -> Array[@neural.TextRegion] {
-  let bytes = read_encoded_file(path)
-  stage("file read")
-  engine.recognize(bytes, detector_limit~, tile_size?, stage~)
-}
-
-///|
 fn regions_json(regions : Array[@neural.TextRegion]) -> Json {
   Json::array(regions.map(region => region.to_json()))
 }
@@ -399,23 +406,30 @@ async fn run_batch(
 ) -> Bool {
   guard @json.parse(@fs.read_file_to_string(manifest)) is Array(entries) &&
     !entries.is_empty() else {
-    raise InvalidBatch("expected a nonempty JSON array of image paths")
+    raise InvalidBatch("expected a nonempty JSON array of image and PDF paths")
   }
   let paths : Array[String] = []
   for entry in entries {
     guard entry is String(path) && path != "" else {
-      raise InvalidBatch("image paths must be nonempty strings")
+      raise InvalidBatch("input paths must be nonempty strings")
     }
     paths.push(path)
   }
   let mut success = true
   for path in paths {
     let image = ToJson::to_json(path)
-    let record : Json = {
-      "image": image,
-      "regions": regions_json(
-        recognize_file(engine, path, detector_limit, tile_size, stage),
-      ),
+    let record : Json = try {
+      let bytes = read_encoded_file(path)
+      stage("file read")
+      if is_pdf(bytes) {
+        let pages = recognize_pdf(bytes, page => {
+          engine.recognize(page, detector_limit~, tile_size?, stage~)
+        })
+        { "image": image, "pages": pages_json(pages) }
+      } else {
+        let regions = engine.recognize(bytes, detector_limit~, tile_size?, stage~)
+        { "image": image, "regions": regions_json(regions) }
+      }
     } catch {
       error => {
         success = false

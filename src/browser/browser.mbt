@@ -2,6 +2,7 @@
 pub(all) enum Preset {
   Fast
   Document
+  Form
 }
 
 ///|
@@ -29,6 +30,27 @@ pub(all) struct Region {
   confidence : Double
   words : Array[Word]
 }
+
+///|
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct PdfPage {
+  page : Int32
+  width : Int32
+  height : Int32
+  regions : Array[Region]
+}
+
+///|
+#external
+pub type PdfCancellation
+
+///|
+pub extern "js" fn PdfCancellation::new() -> PdfCancellation =
+  #| () => new AbortController()
+
+///|
+pub extern "js" fn PdfCancellation::abort(self : PdfCancellation) -> Unit =
+  #| controller => controller.abort()
 
 ///|
 #external
@@ -74,6 +96,7 @@ pub async fn Engine::open(
   let name = match preset {
     Fast => "fast"
     Document => "document"
+    Form => "form"
   }
   open_browser(
     module_url,
@@ -101,6 +124,61 @@ pub async fn Engine::recognize(
   image : ImageSource,
 ) -> Array[Region] {
   @json.from_json(@json.parse(recognize_json(self, image).wait()))
+}
+
+///|
+extern "js" fn recognize_pdf_json(
+  engine : Engine,
+  source : ImageSource,
+  module_url : String,
+  worker_url : String,
+  first_page : Int32,
+  last_page : Int32,
+  has_last_page : Bool,
+  cancellation : PdfCancellation,
+  notify : Bool,
+  on_page : (String, Int32) -> Unit raise,
+) -> @js_async.Promise[String] =
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, cancellation, notify, onPage) => {
+  #|   const normalize = page => ({
+  #|     ...page, regions: page.regions.map(region => ({ ...region, words: region.words ?? [] }))
+  #|   });
+  #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, signal: cancellation.signal };
+  #|   if (hasLastPage) options.lastPage = lastPage;
+  #|   if (notify) options.onPage = (page, _, total) => onPage(JSON.stringify(normalize(page)), total);
+  #|   const pages = await engine.recognizePdf(source, options);
+  #|   return JSON.stringify(pages.map(normalize));
+  #| }
+
+///|
+/// Render and recognize a PDF locally. Bounds are pixels of each rendered page.
+pub async fn Engine::recognize_pdf(
+  self : Engine,
+  source : ImageSource,
+  pdf_module_url~ : String,
+  pdf_worker_url~ : String,
+  first_page~ : Int32 = 1,
+  last_page? : Int32,
+  cancellation? : PdfCancellation,
+  on_page? : (PdfPage, Int32) -> Unit raise,
+) -> Array[PdfPage] {
+  let result = recognize_pdf_json(
+    self,
+    source,
+    pdf_module_url,
+    pdf_worker_url,
+    first_page,
+    last_page.unwrap_or(0),
+    last_page is Some(_),
+    cancellation.unwrap_or(PdfCancellation::new()),
+    on_page is Some(_),
+    fn(json, total) raise {
+      if on_page is Some(callback) {
+        callback(@json.from_json(@json.parse(json)), total)
+      }
+    },
+  )
+  @json.from_json(@json.parse(result.wait()))
 }
 
 ///|

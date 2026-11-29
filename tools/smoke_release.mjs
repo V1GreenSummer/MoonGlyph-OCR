@@ -2,18 +2,24 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
-const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes] = process.argv;
+const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf] = process.argv;
 if (!expected) {
   throw new Error("Usage: smoke_release.mjs NODE_MODULES BROWSER|- WEB_BUNDLE IMAGE EXPECTED_TEXT");
 }
 const bundle = resolve(bundlePath);
 const routes = new Map([["/", join(bundle, "index.html")]]);
 for (const name of [
-  "demo.mjs", "browser.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
+  "demo.mjs", "browser.mjs", "ocr-worker.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
   "models/PP-OCRv6_det_tiny.ort", "models/PP-OCRv6_rec_tiny.ort",
 ]) {
   routes.set("/" + name, join(bundle, name));
+}
+if (pdf) {
+  routes.set("/sample.pdf", resolve(pdf));
+  for (const name of ["pdf.mjs", "pdf.worker.mjs"]) {
+    routes.set("/pdfjs/" + name, join(bundle, "pdfjs", name));
+  }
 }
 await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const externalRequests = [];
@@ -30,7 +36,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const input = page.locator("input[type=file]");
   const button = page.getByRole("button", { name: "Recognize" });
   assert.equal(await page.locator("select").inputValue(), "document");
-  for (const preset of ["fast", "document"]) {
+  for (const preset of ["fast", "document", "form"]) {
     await page.locator("select").selectOption(preset);
     await input.setInputFiles(resolve(image));
     await button.click();
@@ -41,6 +47,59 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     );
     assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
     assert.ok((await page.locator("textarea").inputValue()).includes(expected));
+    assert.ok(await page.locator(".preview span").count());
+  }
+  if (pdf) {
+    assert.ok((await input.getAttribute("accept")).includes("application/pdf"));
+    await input.setInputFiles(resolve(pdf));
+    await button.click();
+    await page.waitForFunction(() => !document.querySelector("button").disabled);
+    assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
+    assert.equal(await page.locator("figcaption").allTextContents().then(texts => texts.join(",")), "Page 1,Page 2");
+    assert.equal(await page.locator("textarea").inputValue(), expected + "\n\n" + expected);
+    assert.equal(await page.locator("figure").filter({ has: page.locator(".preview span[title=Open]") }).count(), 2);
+    await page.waitForFunction(() => [...document.querySelectorAll("figure img")].every(img => img.naturalWidth > 0));
+    const lifecycle = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const engine = await createBrowserOcr({ preset: "document" });
+      const setup = { pdfModuleUrl: "/pdfjs/pdf.mjs", pdfWorkerUrl: "/pdfjs/pdf.worker.mjs" };
+      try {
+        const seen = [];
+        const controller = new AbortController();
+        let aborted = false;
+        try {
+          await engine.recognizePdf("/sample.pdf", {
+            ...setup,
+            signal: controller.signal,
+            onPage(page, preview, total) {
+              seen.push([page.page, total, preview === undefined]);
+              controller.abort();
+            },
+          });
+        } catch (error) {
+          aborted = error.name === "AbortError";
+        }
+        const active = new AbortController();
+        let activeAborted = false;
+        const originalPostMessage = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...rest) {
+          originalPostMessage.call(this, message, ...rest);
+          if (message?.method === "pixels") queueMicrotask(() => active.abort());
+        };
+        try {
+          await engine.recognizePdf("/sample.pdf", { ...setup, signal: active.signal });
+        } catch (error) {
+          activeAborted = error.name === "AbortError";
+        } finally {
+          Worker.prototype.postMessage = originalPostMessage;
+        }
+        const pageRange = await engine.recognizePdf("/sample.pdf", { ...setup, firstPage: 2, lastPage: 2 });
+        return { seen, aborted, activeAborted, range: pageRange.map(page => page.page) };
+      } finally {
+        await engine.close();
+      }
+    });
+    assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true, range: [2] });
   }
   for (const [file, message] of [[oversize, "4200"], [oversizedBytes, "64 MiB"]]) {
     if (!file) continue;
