@@ -97,3 +97,20 @@ python benchmarks/cord_crops.py /path/to/test.parquet .assets/cord-pages --pages
 python benchmarks/receipt_fields.py /path/to/test.parquet .assets/cord-pages/pages \
   /path/to/moonglyph-ocr .assets/receipt-field-results
 ```
+
+### 从整张收据提取日期和总额
+
+补测 SROIE 固定 Parquet 版本的 361 张英文收据。示例从 Linux CLI 的 `form` 行框和转录中选择日期和总额，使用日期格式、金额关键字和相邻文本位置。提取时只传入 OCR 结果，评分阶段读取字段标注。日期按日月年或年/月/日解析，金额按十进制数比较。51 个日期标注和 18 个总额标注不在本轮可解析的格式内，计分分母见下表。 [原始挑战](https://rrc.cvc.uab.es/?ch=13) · [固定数据修订](https://huggingface.co/datasets/jsdnrs/ICDAR2019-SROIE/tree/497618b2734f23edf1f47213fc0cad93a5027968)
+
+| 完全匹配 | 原尺寸 | 超限图像先缩放 |
+| --- | ---: | ---: |
+| 日期 | 237 / 310 | 255 / 310 |
+| 总额 | 158 / 343 | 187 / 343 |
+| 成功处理整张收据 | 306 / 361 | 361 / 361 |
+
+原图有 55 张超过图片像素上限。第二次只将这些图片的长边缩至 2,400 像素，再跑同一提取规则。缩放后，43 个计分日期和 30 个计分总额未提取到值。
+
+```sh
+python benchmarks/sroie_fields.py test-00000-of-00001.parquet "$NATIVE" .assets/sroie-original
+python benchmarks/sroie_fields.py test-00000-of-00001.parquet "$NATIVE" .assets/sroie-fit --fit-large
+```
