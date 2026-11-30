@@ -190,6 +190,26 @@ python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json -
 
 复跑时在固定的 XFUND 清单上分别使用两个构建，传入 `MOONBIT_OCR_WEB_MOONGLYPH_PRESET=form`，再用 `paddle_browser_scores.py --fields` 汇总两个构建的 MoonGlyph 结果。
 
+### v0.35.0 的中文表单复测
+
+在同一台 Linux 桌面主机（Intel Core Ultra 9 285K）上，用 Chromium 156 复跑 XFUND 偶数索引的 25 页确认集。绑定两个逻辑核，两边均以单线程 WASM 和 Worker 识别。MoonGlyph OCR 使用 v0.35.0 完整发行包和 `form` 预设，PaddleOCR.js 使用 0.4.2 的默认检测参数。沿用各自的 PP-OCRv6 Tiny 权重格式和运行时。两个引擎各跑两个独立浏览器实例，按 MoonGlyph、Paddle、Paddle、MoonGlyph 的顺序执行。两边各自两轮的识别结果一致，25 页均返回文字。
+
+| 指标 | MoonGlyph OCR 0.35.0 | PaddleOCR.js 0.4.2 |
+| --- | ---: | ---: |
+| 整页字符错误率 | 36.49% | 39.49% |
+| 答案字段字符错误率 | 16.10% | 20.93% |
+| 答案字段文字完全正确（共 898 个） | 520 | 505 |
+| 文字和位置均正确的答案字段（IoU ≥ 0.5） | 511 | 479 |
+| 启动和加载模型 | 355 ms | 1,611 ms |
+| 启动到第一张识别完成 | 4.57 s | 7.53 s |
+| 热请求 P50 / P95 | 3.24 / 4.43 s | 4.93 / 6.70 s |
+| 浏览器进程组峰值 PSS | 1,184 MiB | 1,978 MiB |
+| 本地加载的 OCR 资源 | 21.21 MiB | 55.44 MiB |
+
+启动、首次识别和 PSS 取两轮中位数。热请求共 48 次，包含本地图片读取、解码和推理。资源量按两轮中各构建加载的不同资产统计，排除图片、PDF.js 和 HTTP 压缩。字段评分按前文的方式使用已知标注框，适用于比较字段转录与定位。这组数据覆盖两套固定部署配置的中文表单表现。
+
+复跑时用 `independent_pages.py zh ... --xfund-phase 0` 准备图片，在清单中为每条记录补上 `"language": "zh"`。沿用前文的权重与浏览器构建，在 `node benchmarks/paddle_browser.mjs` 命令前加 `MOONBIT_OCR_WEB_MOONGLYPH_PRESET=form MOONBIT_OCR_WEB_MEASURE_PSS=1 taskset -c 10,11`，将重复次数设为 2，并用 `paddle_browser_scores.py --fields cases.json` 计分。 [XFUND 标注与数据](https://github.com/doc-analysis/XFUND/releases/tag/v1.0)
+
 ## 票据金额
 
 在 CORD v2 官方 test split 的 100 张整张票据上运行 Linux CLI。取总额、小计、税额、现金、找零和信用卡金额，每个参考字段以标注的末尾数字词为准。测试从整页 OCR 结果选择中心落在参考区域内的词框，按横坐标拼接。数字、标点和符号都参与完全匹配。该结果衡量已知位置的字段转录与定位。 [CORD 数据集](https://github.com/clovaai/cord)
