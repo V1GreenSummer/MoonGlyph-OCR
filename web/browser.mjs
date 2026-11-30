@@ -136,10 +136,22 @@ async function pdfTextRegions(page, viewport, width, height, pdfjs, signal) {
   return lines.length ? lines : undefined;
 }
 
+function pdfTablePixelWindow(region, width, height) {
+  if (region === undefined) return undefined;
+  const { left, top, right, bottom } = region ?? {};
+  if ([left, top, right, bottom].every(Number.isInteger) &&
+      0 <= left && left < right && right <= width &&
+      0 <= top && top < bottom && bottom <= height) {
+    return [left, top, right - left, bottom - top];
+  }
+  // Keep validation and error reporting for invalid regions in the OCR engine.
+  return undefined;
+}
+
 async function recognizePdfPages(recognizePage, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
   rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false, collectPages = true,
-} = {}) {
+} = {}, tableRegion) {
   if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
     throw new RangeError("PDF raster long edge must be an integer from 320 to 2400");
   }
@@ -215,12 +227,13 @@ async function recognizePdfPages(recognizePage, source, {
               input.cleanup();
             }
             signal?.throwIfAborted();
-            const pixels = regions ? undefined : canvas.getContext("2d").getImageData(0, 0, width, height);
+            const pixelWindow = pdfTablePixelWindow(tableRegion, width, height);
+            const pixels = regions ? undefined : canvas.getContext("2d").getImageData(...(pixelWindow ?? [0, 0, width, height]));
             const previewTask = onPage && includePreview ? makePdfPreview(canvas, previewLongEdge) : undefined;
             // Preview encoding has captured its bitmap. Release the render canvas before inference.
             canvas.width = canvas.height = 0;
             // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
-            const content = regions ? { regions } : recognizePage(pixels, signal);
+            const content = regions ? { regions } : recognizePage(pixels, signal, pixelWindow?.slice(0, 2));
             const [ocr, preview] = await Promise.allSettled([content, previewTask]);
             if (ocr.status === "rejected") throw ocr.reason;
             if (preview.status === "rejected") throw preview.reason;
@@ -294,7 +307,7 @@ export async function createBrowserOcr({
       const buffers = [image.data.buffer];
       if (tableOptions === undefined) return await current.call("pixels", image, buffers);
       if (tableOptions.automatic) return await current.call("tables-pixels", image, buffers);
-      return await current.call("table-pixels", { image, region: tableOptions.region }, buffers);
+      return await current.call("table-pixels", { image, region: tableOptions.region, origin: tableOptions.origin }, buffers);
     } finally {
       signal?.removeEventListener("abort", abort);
     }
@@ -315,12 +328,15 @@ export async function createBrowserOcr({
       if (!Number.isInteger(page) || page < 1 || page > 100) {
         throw new RangeError("PDF table recognition requires an integer page number from 1 to 100");
       }
-      const [result] = await recognizePdfPages(async (image, signal) => {
-        const tables = await recognizePixels(image, signal, { automatic, region });
+      const tableRegion = automatic ? undefined : region;
+      const [result] = await recognizePdfPages(async (image, signal, origin) => {
+        const tables = await recognizePixels(image, signal, {
+          automatic, region: origin === undefined ? tableRegion : undefined, origin,
+        });
         return automatic ? { tables } : { table: tables };
       }, source, {
         pdfModuleUrl, pdfWorkerUrl, pdfOptions, rasterLongEdge, signal, firstPage: page, lastPage: page,
-      });
+      }, tableRegion);
       return result;
     });
   }

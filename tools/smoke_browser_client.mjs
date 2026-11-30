@@ -98,7 +98,7 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     assert.ok(recovery.after.some(region => region.text === "Recovery check"));
   }
   if (tableModel && tableImage) {
-    const { table, dense, fromPage, invalid, fromPdf, invalidPage, cancelled } = await page.evaluate(async ({ imagePage, pdfPage, denseImage }) => {
+    const { table, dense, fromPage, invalid, fromPdf, invalidPage, invalidRegion, cancelled, pixelBytes } = await page.evaluate(async ({ imagePage, pdfPage, denseImage }) => {
       const { openTableOcr, readTable, readTableRegion, readPdfTable, closeOcr } = await import("/client.mjs");
       const engine = await openTableOcr("/ocr/browser.mjs", "/table-model.onnx");
       try {
@@ -122,8 +122,21 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
         const cancelled = await engine.recognizePdfTable("/table-page.pdf", {
           ...pdfOptions, page: 2, signal: controller.signal,
         }).then(() => null, error => error.name);
-        const fromPdf = JSON.parse(await readPdfTable(engine, "/table-page.pdf", 2, region, 930));
-        return { table, dense, fromPage, invalid, fromPdf, invalidPage, cancelled };
+        const invalidRegion = await engine.recognizePdfTable("/table-page.pdf", {
+          ...pdfOptions, region: { ...region, right: 931 }, page: 2,
+        }).then(() => null, error => error.name);
+        const send = Worker.prototype.postMessage;
+        const pixelBytes = [];
+        Worker.prototype.postMessage = function (message, ...args) {
+          if (message.method === "table-pixels") pixelBytes.push(message.input.image.data.byteLength);
+          return send.call(this, message, ...args);
+        };
+        try {
+          const fromPdf = JSON.parse(await readPdfTable(engine, "/table-page.pdf", 2, region, 930));
+          return { table, dense, fromPage, invalid, fromPdf, invalidPage, invalidRegion, cancelled, pixelBytes };
+        } finally {
+          Worker.prototype.postMessage = send;
+        }
       } finally {
         await closeOcr(engine);
       }
@@ -150,6 +163,8 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     }
     if (tablePdf) {
       assert.equal(invalidPage, "RangeError");
+      assert.equal(invalidRegion, "RangeError");
+      assert.deepEqual(pixelBytes, [640 * 360 * 4]);
       assert.equal(cancelled, "AbortError");
       assert.deepEqual(fromPdf, { page: 2, width: 930, height: 600, table: fromPage });
     }

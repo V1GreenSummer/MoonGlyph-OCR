@@ -502,7 +502,7 @@ export async function createOcr({
     return regions;
   }
 
-  function enqueue(preparePage, { tableRequest = false, tableRegion, automatic = false } = {}) {
+  function enqueue(preparePage, { tableRequest = false, tableRegion, tableOrigin, automatic = false } = {}) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
       if (tableRequest && preset === "line") {
@@ -516,7 +516,7 @@ export async function createOcr({
       }
       let source = await preparePage();
       if (automatic) return recognizeAutomaticTables(source);
-      let coordinates;
+      let coordinates = tableOrigin;
       if (tableRegion !== undefined) {
         coordinates = [tableRegion?.left, tableRegion?.top, tableRegion?.right, tableRegion?.bottom];
         if (!coordinates.every(value => Number.isInteger(value) && value >= 0 && value <= 32768)) {
@@ -564,8 +564,10 @@ export async function createOcr({
     recognizeImageData(image) {
       return enqueue(() => prepareImageData(image));
     },
-    recognizeTableImageData(image, { region } = {}) {
-      return enqueue(() => prepareImageData(image), { tableRequest: true, tableRegion: region });
+    recognizeTableImageData(image, { region, origin } = {}) {
+      return enqueue(() => prepareImageData(image), {
+        tableRequest: true, tableRegion: region, tableOrigin: origin,
+      });
     },
     recognizeTablesImageData(image) {
       return enqueue(() => prepareImageData(image), { tableRequest: true, automatic: true });
