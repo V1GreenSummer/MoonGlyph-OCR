@@ -212,17 +212,19 @@ python3 benchmarks/release_scores.py .assets/hiertext-small/thumb-cases.json bas
 
 v0.33.0 在文字 OCR 中直接返回纯色或全透明图像的空结果。多页 PDF 里的空白页保留页码、渲染尺寸和空的 `regions`。仍需放大重试时，双三次插值只缓存当前用到的四行水平中间数据。以 768 × 512 输入为例，这部分缓存从 12 MiB 降到 96 KiB，放大图的像素与原实现一致。
 
-在 Intel Core Ultra 9 285K 的 Linux 主机上使用 PP-OCRv6 Tiny、`document` 预设和横置恢复，与 v0.32.0 交替测试各三次，表中取中位数。Linux CLI 绑定单逻辑核，计入进程启动、模型初始化和 PDF 渲染。Chromium 156 绑定两个逻辑核，使用 Pixel 7 模拟视口和已加载的模型，计入图像加载、解码与识别。
+在 Intel Core Ultra 9 285K 的 Linux 主机上使用 PP-OCRv6 Tiny、`document` 预设和横置恢复，与 v0.32.0 交替测试各三次，表中取中位数。Linux CLI 绑定单逻辑核，计入进程启动、模型初始化和 PDF 渲染。桌面 Chromium 156 绑定两个逻辑核，用已加载的 OCR 模型开始计时，包含文件加载、解码和识别，PDF 还计入逐页渲染。
 
 | 输入与指标 | v0.32.0 | v0.33.0 |
 | --- | ---: | ---: |
 | Linux CLI，五页合成 PDF（两页文字、三页纯色），总耗时 | 6.17 s | 0.63 s |
 | 同一 Linux PDF 任务，进程峰值 RSS | 464 MiB | 99 MiB |
+| Chromium，同一份五页 PDF，总耗时 | 9.76 s | 1.15 s |
+| 同一 Chromium PDF 任务，浏览器进程组峰值 PSS | 854 MiB | 501 MiB |
 | Chromium，768 × 512 纯色图，单次耗时 | 2.47 s | 0.089 s |
 | 同一 Chromium 任务，浏览器进程组峰值 PSS | 604 MiB | 454 MiB |
 | Chromium，同尺寸图，仅最后一个像素颜色不同，单次耗时 | 2.73 s | 2.41 s |
 
-Linux PDF 按 896 像素长边渲染，两版分页 JSON 逐字节一致。上一节的 71 张真实缩略图在 Linux 上输出逐字节一致，另在 Chromium 复测十张放大恢复的图，文字、行框和词框与原版一致。Linux 与浏览器的发行验收各使用一个三页 PDF，检查空白页两侧的正文、页码和空结果。 [验收用例](../tools/check_release.sh) · [内存采样](web_host.mjs)
+两端都按 896 像素长边渲染 PDF。Linux 分页 JSON 逐字节一致，Chromium 逐页结果也一致。上一节的 71 张真实缩略图在 Linux 上输出逐字节一致，另在 Chromium 复测十张放大恢复的图，文字、行框和词框与原版一致。Linux 与浏览器的发行验收各使用一个三页 PDF，检查空白页两侧的正文、页码和空结果。 [验收用例](../tools/check_release.sh) · [内存采样](web_host.mjs)
 
 ### 低置信度页面的方向恢复
 
