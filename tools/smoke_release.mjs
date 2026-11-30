@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
 const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf, mixedPdf, lineFixtures] = process.argv;
@@ -17,6 +19,7 @@ for (const name of [
 }
 if (pdf) {
   routes.set("/sample.pdf", resolve(pdf));
+  routes.set("/mobile_pdf.html", fileURLToPath(new URL("../benchmarks/mobile_pdf.html", import.meta.url)));
   for (const name of ["pdf.mjs", "pdf.worker.mjs"]) {
     routes.set("/pdfjs/" + name, join(bundle, "pdfjs", name));
   }
@@ -443,6 +446,30 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     await page.waitForFunction(() => !document.querySelector("button[type=submit]").disabled);
     assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
     assert.ok((await page.locator("textarea").inputValue()).trim().length > 0);
+  }
+  if (pdf) {
+    await page.goto(origin + "/mobile_pdf.html");
+    await page.getByLabel("Device and OS").fill("Desktop browser with test viewport");
+    await page.getByLabel("Browser and version").fill("Playwright");
+    await page.getByLabel("Build tag or commit").fill("release check");
+    await page.getByLabel("Cache state").selectOption("repeat");
+    await page.getByLabel("PDF raster long edge in pixels").fill("896");
+    await page.getByLabel("Scan PDF").setInputFiles(resolve(pdf));
+    await page.getByRole("button", { name: "Run once" }).click();
+    await page.getByRole("status").getByText("Complete.", { exact: true }).waitFor();
+    const downloadButton = page.getByRole("button", { name: "Download JSON" });
+    const download = page.waitForEvent("download");
+    await downloadButton.click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), "moonglyph-pdf-run.json");
+    const record = JSON.parse(await page.getByLabel("Run JSON").inputValue());
+    assert.deepEqual(JSON.parse(await readFile(await file.path(), "utf8")), record);
+    assert.equal(record.cache_state, "repeat");
+    assert.ok(record.viewport_css_pixels.width > 0 && record.device_pixel_ratio > 0);
+    assert.deepEqual(record.pages.map(page => page.page), [1, 2]);
+    assert.ok(record.pages.every(page => page.regions > 0 && page.preview_bytes > 0));
+    assert.ok(record.first_page_ms > 0 && record.total_ms >= record.first_page_ms);
+    await file.delete();
   }
   assert.deepEqual(externalRequests, []);
 }, path => {

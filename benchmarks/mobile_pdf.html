@@ -5,7 +5,8 @@
 <title>MoonGlyph OCR PDF benchmark</title>
 <style>
   body { max-width: 58rem; margin: 2rem auto; padding: 0 1rem; font: 1rem system-ui; }
-  input, button, textarea { font: inherit; }
+  input, select, button, textarea { font: inherit; }
+  input, select { box-sizing: border-box; max-width: 100%; }
   label { display: block; margin: 0.75rem 0; }
   textarea { display: block; box-sizing: border-box; width: 100%; height: 20em; }
 </style>
@@ -14,6 +15,13 @@
   <label>Device and OS <input name="device" placeholder="Pixel 7, Android 16" required></label>
   <label>Browser and version <input name="browser" required></label>
   <label>Build tag or commit <input name="build" required></label>
+  <label>Cache state
+    <select name="cache" required>
+      <option value="">Select the test condition</option>
+      <option value="fresh-profile">First run in a fresh browser profile</option>
+      <option value="repeat">Repeat in the same tab</option>
+    </select>
+  </label>
   <label>PDF raster long edge in pixels <input name="raster" type="number" min="320" max="2400" step="1" value="2400" required></label>
   <label>Preview long edge in pixels <input name="preview" type="number" min="1" max="2400" step="1" value="960" required></label>
   <label>Scan PDF <input type="file" name="sample" accept=".pdf,application/pdf" required></label>
@@ -22,12 +30,25 @@
 </form>
 <p id="status" role="status"></p>
 <label>Run JSON <textarea readonly spellcheck="false"></textarea></label>
+<button id="download" type="button" disabled>Download JSON</button>
 <script type="module">
   const form = document.querySelector("form");
   const run = form.querySelector("button");
   const cancel = document.querySelector("#cancel");
   const status = document.querySelector("#status");
   const output = document.querySelector("textarea");
+  const download = document.querySelector("#download");
+
+  download.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([output.value], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "moonglyph-pdf-run.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -44,11 +65,15 @@
     cancel.disabled = false;
     status.textContent = "Loading OCR models…";
     output.value = "";
+    download.disabled = true;
 
     const result = {
       device: fields.get("device"),
       browser: fields.get("browser"),
       build: fields.get("build"),
+      cache_state: fields.get("cache"),
+      viewport_css_pixels: { width: innerWidth, height: innerHeight },
+      device_pixel_ratio: devicePixelRatio,
       user_agent: navigator.userAgent,
       input_bytes: sample.size,
       raster_long_edge: Number(fields.get("raster")),
@@ -87,6 +112,7 @@
         pdfModuleUrl: "./pdfjs/pdf.mjs",
         pdfWorkerUrl: "./pdfjs/pdf.worker.mjs",
         includePreview: true,
+        collectPages: false,
         signal: controller.signal,
         onPage(page, preview, total) {
           result.pages.push({ page: page.page, width: page.width, height: page.height, elapsed_ms: round(performance.now() - start),
@@ -120,6 +146,7 @@
         status.textContent = result.cleanup_error;
       }
       output.value = JSON.stringify(result, null, 2);
+      download.disabled = false;
       document.removeEventListener("visibilitychange", invalidate);
       cancel.onclick = null;
       cancel.disabled = true;
