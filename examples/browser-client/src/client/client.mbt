@@ -7,6 +7,17 @@ pub fn open_ocr(bundle_url : String) -> @js_async.Promise[@browser.Engine] {
 }
 
 ///|
+#export_name("openOcrAtDetectorLimit")
+pub fn open_ocr_at_detector_limit(
+  bundle_url : String,
+  detector_limit : Int32,
+) -> @js_async.Promise[@browser.Engine] {
+  @js_async.Promise::from_async(() => {
+    @browser.Engine::open(bundle_url, preset=Document, detector_limit~)
+  })
+}
+
+///|
 #export_name("openRecoveringOcr")
 pub fn open_recovering_ocr(bundle_url : String) -> @js_async.Promise[@browser.Engine] {
   @js_async.Promise::from_async(() => {

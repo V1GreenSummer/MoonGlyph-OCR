@@ -225,6 +225,19 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  const atDetectorLimit = await page.evaluate(async () => {
+    const { openOcrAtDetectorLimit, readUrl, closeOcr } = await import("/client.mjs");
+    const invalid = await openOcrAtDetectorLimit("/ocr/browser.mjs", 0)
+      .then(async engine => { await closeOcr(engine); return false; }, () => true);
+    const engine = await openOcrAtDetectorLimit("/ocr/browser.mjs", 896);
+    try {
+      return { invalid, regions: JSON.parse(await readUrl(engine, "/sample.png")) };
+    } finally {
+      await closeOcr(engine);
+    }
+  });
+  assert.equal(atDetectorLimit.invalid, true);
+  assert.ok(atDetectorLimit.regions.some(region => region.text.includes(expected)));
   const outputs = await page.evaluate(async (documents) => {
     const { openOcr, readBytes, readUrl, readPdf, readPdfAtSize, closeOcr } = await import("/client.mjs");
     const engine = await openOcr("/ocr/browser.mjs");

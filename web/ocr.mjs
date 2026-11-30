@@ -93,7 +93,7 @@ export async function createOcr({
   rotation = 0, orientationModel, tableModel, tableDetectorModel, words = false,
   recoverEmpty = false, recoverSideways = false,
   recognizerLimit = preset === "fast" ? 768 : 1280,
-  stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
+  stripHeight = preset !== "fast" && tileSize === 0 && detectorLimit >= 320 ? 320 : 0,
 }) {
   if (!["fast", "document", "form", "line"].includes(preset)) {
     throw new RangeError("OCR preset must be fast, document, form, or line");
