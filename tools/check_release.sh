@@ -219,10 +219,45 @@ cp -- "$table_detector" "$output/pp-doclayout-s.onnx"
 picodet_table=$output/picodet_layout_1x_table.onnx
 cp -- "$output/models/picodet_layout_1x_table.onnx" "$picodet_table"
 python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$table_model"
+long_table_model=$output/slanet-plus-long.onnx
+python tools/prepare_table_model.py "$output/models/slanet-plus.onnx" "$long_table_model" --long-sequence
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$table_model" \
   >"$output/table.json" 2>"$output/table.log"
 "$native/moonglyph-ocr" "$output/dense-table.png" --preset form --table-model "$table_model" \
   >"$output/dense-table.json"
+"$native/moonglyph-ocr" "$output/dense-table.png" --preset form --table-model "$long_table_model" \
+  >"$output/dense-table-long.json"
+cmp "$output/dense-table.json" "$output/dense-table-long.json"
+node --input-type=module - "$web" "$output/dense-table.png" "$output/dense-table.f32" <<'JS'
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [bundle, image, tensors] = process.argv.slice(2);
+const core = await import(pathToFileURL(resolve(bundle, "vision.mjs")));
+const { data } = core.tableInput(core.decodePage(new Uint8Array(await readFile(image))));
+await writeFile(tensors, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+JS
+python - "$table_model" "$long_table_model" "$output/dense-table.f32" <<'PY'
+import sys
+import numpy as np
+import onnxruntime as ort
+
+options = ort.SessionOptions()
+options.intra_op_num_threads = 1
+old = ort.InferenceSession(sys.argv[1], sess_options=options, providers=["CPUExecutionProvider"])
+new = ort.InferenceSession(sys.argv[2], sess_options=options, providers=["CPUExecutionProvider"])
+pixels = np.fromfile(sys.argv[3], dtype="<f4").reshape(1, 3, 488, 488)
+before = old.run(None, {old.get_inputs()[0].name: pixels})
+def infer(limit):
+    return new.run(None, {
+        new.get_inputs()[0].name: pixels,
+        "table_sequence_positions": np.array([limit], dtype=np.int64),
+    })
+assert all(np.array_equal(a, b) for a, b in zip(before, infer(501), strict=True))
+scores = next(tensor for tensor in infer(1024) if tensor.shape[-1] == 50)
+assert 512 < scores.shape[1] <= 1024 and np.any(scores.argmax(axis=-1) == 49)
+PY
 python - "$output/dense-table.json" <<'PY'
 import json
 import sys
@@ -460,6 +495,10 @@ MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$outpu
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
   MOONBIT_OCR_TEST_TABLE_DETECTOR="$picodet_table" MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE="$output/two-tables.png" \
   MOONBIT_OCR_TEST_AUTO_TABLE_PDF="$output/two-tables.pdf" \
+  node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
+  "$output/browser-client" "$output/smoke.png" 'Open text 2026'
+MOONBIT_OCR_TEST_TABLE_MODEL="$long_table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
+  MOONBIT_OCR_TEST_DENSE_TABLE="$output/dense-table.png" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026'
 
