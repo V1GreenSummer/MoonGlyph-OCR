@@ -402,6 +402,23 @@ let result = engine.recognize_pdf_table(
 
 将上节的 40 张 PubTabNet 表格页面无损嵌入同一份 PDF，逐页按指定区域识别。Linux CLI 与 Poppler 单独导出页面后再识别的结果逐页一致，覆盖 2,501 个单元格。Chromium 中的 MoonBit 组件与原始页面 PNG 的结果逐页一致，覆盖 2,496 个单元格。两组对照分别检验各自入口的文字、结构和坐标。
 
+浏览器在读取像素时截取已选区域，再将像素传给 OCR Worker。同页其他区域的像素留在渲染端。页面按原尺寸渲染，组件返回的尺寸和单元格坐标沿用整页坐标系。
+
+用已发布的 0.28.0 作基线，在 Linux 桌面 Chromium 156 的 Pixel 7 模拟配置下交替测量三轮。测试页渲染为 2,400 × 1,800 像素，选中 640 × 360 像素的六单元格表格。计时在模型加载后开始，包含 PDF 加载、渲染及识别。PSS 为浏览器所有进程的峰值，采样间隔 100 ms。
+
+| 指标 | 0.28.0 | 区域像素读取 |
+| --- | ---: | ---: |
+| 每页传给 OCR Worker 的 RGBA | 17,280,000 B | 921,600 B |
+| 请求耗时中位数 | 522 ms | 486 ms |
+| 峰值 PSS 中位数 | 653 MiB | 613 MiB |
+
+六个单元格的识别结果及坐标完全一致。上文 40 页 PDF 在两版浏览器组件中也逐页得到完全相同的结果，共 2,496 个单元格。复测时，把每次调用的 `page`、`rasterLongEdge`、`region` 写入 JSON 数组，分别传入两版 Web 发行包目录。脚本会核对完整结果，并输出每轮耗时与传给 Worker 的字节数。在 Linux 上可用 `MOONBIT_OCR_WEB_MEASURE_PSS=1` 采集 PSS，使用 Playwright 设备配置时可设 `MOONBIT_OCR_TEST_DEVICE='Pixel 7'`。
+
+```sh
+node benchmarks/web_pdf_table_region.mjs /path/to/node_modules /path/to/chromium \
+  /path/to/baseline-web /path/to/candidate-web slanet-plus-portable.onnx input.pdf regions.json 3
+```
+
 ### 自动定位同页多张表格
 
 PP-DocLayout-S 先定位表格，再由 SLANet Plus 恢复行列、合并关系和单元格。检测模型为可选资源，发行页提供约 4.7 MiB 的 `pp-doclayout-s.onnx`。也可使用 `tools/fetch_models.mbtx` 加 `--with-table-detector` 下载并核对哈希。 [上游模型](https://huggingface.co/PaddlePaddle/PP-DocLayout-S) · [ONNX 导出](https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX/tree/7e851b9e5ad66613d7318a3213ab3336ebe0a514)
