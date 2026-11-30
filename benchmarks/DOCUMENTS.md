@@ -638,7 +638,7 @@ python benchmarks/document_inputs.py "$output" \
 
 MoonBit SDK 可使用 `@browser.extract_invoice_fields` 或 `@invoice.extract_fields` 得到同样的字段名和字符串值。需要类型化键时可分别调用以下各接口。
 
-用 v0.9.0 候选 CLI 重新处理 SIBR 的 240 张医疗票据，239 张成功页的字段与独立 MoonBit JS 应用逐页一致，另一张超过图像像素上限并返回批次错误记录。CLI 直接输出的编号、合计和日期分别完整匹配 33 / 52、28 / 68 和 6 / 12，和下文默认 Tiny 模型的评分一致。
+用 v0.9.0 候选 CLI 重新处理 SIBR 的 240 张医疗票据，239 张成功页的字段与独立 MoonBit JS 应用逐页一致，另一张超过图像像素上限并返回批次错误记录。CLI 直接输出的编号、合计和日期分别完整匹配 33 / 52、28 / 68 和 6 / 12，与同版 SDK 在这批票据上的评分一致。
 
 ```sh
 mkdir -p .assets/sibr-cli
@@ -702,7 +702,7 @@ python3 -m unittest discover -s examples -p test_chinese_invoice_fields.py
 ```sh
 mkdir -p .assets/sibr
 base=https://www.modelscope.cn/datasets/damo/SIBR/resolve/5997bdedad131afb4bc70cc34eb03d228f51fb5f
-for file in images.zip label.zip test.txt; do
+for file in images.zip label.zip train.txt test.txt; do
   curl -fL "$base/$file" -o ".assets/sibr/$file"
 done
 python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --ocr ./moonglyph-ocr
@@ -743,6 +743,34 @@ done
 python3 benchmarks/sibr_fields.py .assets/sibr .assets/sibr-tiny --totals \
   --fields-ndjson .assets/sibr-tiny/sdk-fields.ndjson \
   --verify-fields-ndjson .assets/sibr-small/sdk-fields.ndjson
+```
+
+### 酒店票据数字合计
+
+有些票据将金额统一右对齐，合计标签离金额比普通票据更远。v0.23.0 在常规匹配没有候选时，允许从“合计金额”右侧较远处取唯一的两位小数候选，但要求下面同一金额列还有相同的打印金额。匹配时按小数值比较，例如 `1,200.50` 与 `1200.50` 等价。
+
+使用 SIBR 中全部酒店票据，固定 Linux CLI 的 OCR 输出并分别回放 v0.22.0 和 v0.23.0 的字段规则。仅对标注链接提供唯一数字合计的页面计分。
+
+| 样本与模型 | 有参考值 | 完全匹配，旧版 → 新版 | 错误值，旧版 → 新版 | 未纳入评分的额外输出 |
+| --- | ---: | ---: | ---: | ---: |
+| 训练集，60 页，Tiny | 6 | 2 → 4 | 1 → 1 | 0 |
+| 测试集，40 页，Tiny | 5 | 0 → 2 | 0 → 0 | 0 |
+| 测试集，40 页，Small | 5 | 0 → 2 | 1 → 1 | 0 |
+
+复跑 Small 时，在生成 OCR 的命令中追加 `--recognizer-model ./PP-OCRv6_rec_small.onnx`，并使用单独的输出目录。
+
+使用同样的方法回放 360 页医疗训练集（Tiny）和 240 页医疗测试集（Tiny 和 Small 各一次），金额、日期和票据编号逐条一致。
+
+```sh
+for split in train test; do
+  result="$PWD/.assets/sibr-hotel-$split"
+  python3 benchmarks/sibr_fields.py .assets/sibr "$result" --document-kind hotel \
+    --split "$split" --ocr ./moonglyph-ocr
+  (cd benchmarks/sibr-sdk && moon run --target js app "$result/ocr.ndjson") \
+    > "$result/sdk-fields.ndjson"
+  python3 benchmarks/sibr_fields.py .assets/sibr "$result" --document-kind hotel \
+    --split "$split" --totals --fields-ndjson "$result/sdk-fields.ndjson"
+done
 ```
 
 ### 中文票据日期

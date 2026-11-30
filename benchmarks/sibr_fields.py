@@ -1,4 +1,4 @@
-"""Evaluate Chinese invoice fields on the SIBR medical-invoice split."""
+"""Evaluate Chinese invoice fields on SIBR medical and hotel receipts."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -132,19 +132,20 @@ def reference_dates(document):
     return eligible, len(references) - len(eligible)
 
 
-def cases(dataset, split, read_reference=reference_fields):
+def cases(dataset, split, read_reference=reference_fields, document_kind="medical"):
+    prefix = {"medical": "med-", "hotel": "hot-"}[document_kind]
     names = (dataset / f"{split}.txt").read_text(encoding="utf-8").splitlines()
     references = {}
     excluded = 0
     with zipfile.ZipFile(dataset / "label.zip") as archive:
         for name in names:
             member = Path(name.strip())
-            if not member.name.startswith("med-"):
+            if not member.name.startswith(prefix):
                 continue
             references[member.stem], omissions = read_reference(json.loads(archive.read(member.as_posix())))
             excluded += omissions
     if not references:
-        raise ValueError("No medical invoices in the requested SIBR split")
+        raise ValueError(f"No {document_kind} receipts in the requested SIBR split")
     return references, excluded
 
 
@@ -233,6 +234,7 @@ def main():
     parser.add_argument("--ocr", type=Path, help="run the native OCR binary before scoring")
     parser.add_argument("--recognizer-model", type=Path)
     parser.add_argument("--split", choices=("train", "test"), default="test")
+    parser.add_argument("--document-kind", choices=("medical", "hotel"), default="medical")
     parser.add_argument("--fields-ndjson", type=Path,
                         help="score external {image, fields} records instead of the Python example")
     mode = parser.add_mutually_exclusive_group()
@@ -246,7 +248,7 @@ def main():
     if args.verify_fields_ndjson and not args.fields_ndjson:
         parser.error("--verify-fields-ndjson requires --fields-ndjson")
     reader = reference_dates if args.dates else reference_total if args.totals else reference_fields
-    references, excluded = cases(args.dataset, args.split, reader)
+    references, excluded = cases(args.dataset, args.split, reader, args.document_kind)
     elapsed = None
     if args.ocr:
         args.output.mkdir(parents=True, exist_ok=True)
@@ -269,7 +271,7 @@ def main():
     fields = score(references, records, predictions, totals=args.totals, dates=args.dates)
     total = sum(fields.values(), Counter())
     print(json.dumps({
-        "split": args.split, "images": len(references),
+        "split": args.split, "document_kind": args.document_kind, "images": len(references),
         "images_with_reference": sum(bool(fields) for fields in references.values()),
         "ineligible_reference_values": excluded,
         "ocr_errors": sum("error" in row for row in rows),
