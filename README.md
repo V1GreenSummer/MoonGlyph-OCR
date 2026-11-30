@@ -24,7 +24,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 
 处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。遇到漏检可加 `--recover-empty`，手写行可选用 PP-OCRv6 Small 识别器。在 192 行英文确认样本上，Small 将字符错误率从默认 Tiny 的 19.69% 降至 13.02%。 [确认集与模型对照](benchmarks/DOCUMENTS.md#192-行英文确认集) · [权重获取](benchmarks/DOCUMENTS.md#可选-small-识别器) · [恢复与实测](benchmarks/DOCUMENTS.md#已裁单行的空结果恢复)
 
-识别整页手稿时可通过 `--detector-model PP-OCRv6_det_small.onnx` 选择 Small 检测器，识别权重也可单独指定。 [50 页真实手稿评测与用法](benchmarks/DOCUMENTS.md#英文整页手稿)
+识别整页手稿时可通过 `--detector-model PP-OCRv6_det_small.onnx` 选择 Small 检测器，检测输入上限和 Linux OCR 线程数也可按文档设置。 [50 页真实手稿评测与用法](benchmarks/DOCUMENTS.md#英文整页手稿)
 
 做中文票据录入时，可用 `./moonglyph-ocr --preset form --invoice-fields receipt.jpg` 一次获得 OCR 行和票据字段。图片结果的 `fields` 位于顶层，PDF 的每页各有自己的 `fields`。 [字段格式与实测](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
 
@@ -67,7 +67,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.30.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.30.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.31.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.31.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
