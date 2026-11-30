@@ -64,6 +64,8 @@ pub let max_encoded_image_bytes : Int32
 
 pub fn merge_tile_crops(Array[TextCrop], DetectionTile, Array[TextCrop]) -> Unit
 
+pub fn needs_sideways_retry(Double) -> Bool
+
 pub fn orientation_correction(ArrayView[Float]) -> PageRotation?
 
 pub fn orientation_input(@image.ImageData, Int32, Bool) -> ModelInput
@@ -86,7 +88,7 @@ pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Fl
 
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
 
-pub fn sideways_recovery_rotation(Double, Double) -> PageRotation
+pub fn sideways_recovery_rotation(Double, Double, original? : Double) -> PageRotation
 
 pub fn stretch_table_for_recovery(@image.ImageData) -> @image.ImageData?
 

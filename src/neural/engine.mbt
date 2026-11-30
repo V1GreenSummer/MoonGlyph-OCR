@@ -33,6 +33,7 @@ pub struct Engine {
   priv recognizer_limit : Int32
   priv strip_height : Int32?
   priv recover_empty : Bool
+  priv recover_sideways : Bool
 }
 
 ///|
@@ -99,6 +100,7 @@ pub fn Engine::open(
   recognizer_limit~ : Int32 = @vision.default_recognizer_limit,
   strip_height? : Int32,
   recover_empty~ : Bool = false,
+  recover_sideways~ : Bool = false,
 ) -> Engine raise {
   if threads < 1 {
     raise InvalidModel("threads must be at least one")
@@ -156,7 +158,8 @@ pub fn Engine::open(
     words,
     recognizer_limit,
     strip_height,
-    recover_empty,
+    recover_empty: recover_empty || recover_sideways,
+    recover_sideways,
   }
 }
 
@@ -285,8 +288,8 @@ fn Engine::recognize_source(
   let regions = self.recognize_rotated_page(
     image, correction, detector_limit, tile_size, split_form_fields, stage,
   )
-  guard regions.is_empty() &&
-    self.recover_empty &&
+  guard self.recover_empty &&
+    (regions.is_empty() || self.recover_sideways) &&
     !table_request &&
     !self.line_layout &&
     (self.section_layout || self.row_layout) &&
@@ -295,6 +298,8 @@ fn Engine::recognize_source(
     tile_size is None else {
     return regions
   }
+  let original = rotation_evidence(regions)
+  guard @vision.needs_sideways_retry(original) else { return regions }
   stage("sideways page retry")
   let clockwise = self.recognize_rotated_page(
     image, Clockwise, detector_limit, None, split_form_fields, stage,
@@ -305,6 +310,7 @@ fn Engine::recognize_source(
   match @vision.sideways_recovery_rotation(
     rotation_evidence(clockwise),
     rotation_evidence(counterclockwise),
+    original~,
   ) {
     Clockwise => clockwise
     Counterclockwise => counterclockwise

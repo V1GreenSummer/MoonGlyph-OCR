@@ -131,10 +131,11 @@ extern "js" fn open_browser(
   table_url : String,
   table_detector_url : String,
   recover_empty : Bool,
+  recover_sideways : Bool,
 ) -> @js_async.Promise[Engine] =
-  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl, tableUrl, tableDetectorUrl, recoverEmpty) => {
+  #| async (moduleUrl, preset, words, detectorUrl, recognizerUrl, tableUrl, tableDetectorUrl, recoverEmpty, recoverSideways) => {
   #|   const { createBrowserOcr } = await import(new URL(moduleUrl, document.baseURI).href);
-  #|   const options = { preset, words, recoverEmpty };
+  #|   const options = { preset, words, recoverEmpty, recoverSideways };
   #|   if (detectorUrl) options.detector = detectorUrl;
   #|   if (recognizerUrl) options.recognizer = recognizerUrl;
   #|   if (tableUrl) options.tableModel = tableUrl;
@@ -153,6 +154,7 @@ pub async fn Engine::open(
   table_model_url? : String,
   table_detector_url? : String,
   recover_empty~ : Bool = false,
+  recover_sideways~ : Bool = false,
 ) -> Engine {
   let name = match preset {
     Fast => "fast"
@@ -169,6 +171,7 @@ pub async fn Engine::open(
     table_model_url.unwrap_or(""),
     table_detector_url.unwrap_or(""),
     recover_empty,
+    recover_sideways,
   ).wait()
 }
 

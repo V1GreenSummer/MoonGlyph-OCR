@@ -26,6 +26,7 @@ priv struct ModelOptions {
   pdf_raster_long_edge : Int32
   prefer_pdf_text_layer : Bool
   recover_empty : Bool
+  recover_sideways : Bool
 }
 
 ///|
@@ -90,7 +91,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty | --recover-sideways,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -114,6 +115,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut pdf_raster_long_edge = None
   let mut prefer_pdf_text_layer = false
   let mut recover_empty = false
+  let mut recover_sideways = false
   let mut literal = false
   let mut index = 0
   while index < options.length() {
@@ -201,6 +203,10 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         }
         "--recover-empty" => {
           recover_empty = true
+          continue
+        }
+        "--recover-sideways" => {
+          recover_sideways = true
           continue
         }
         "--prefer-pdf-text-layer" => {
@@ -336,6 +342,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     pdf_raster_long_edge: pdf_raster_long_edge.unwrap_or(2400),
     prefer_pdf_text_layer,
     recover_empty,
+    recover_sideways,
   }
 }
 
@@ -445,6 +452,7 @@ async fn run_model(
       recognizer_limit?,
       strip_height?,
       recover_empty=options.recover_empty,
+      recover_sideways=options.recover_sideways,
     )
     defer (engine.close() catch { _ => () })
     stage("model load")

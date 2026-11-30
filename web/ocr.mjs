@@ -90,7 +90,8 @@ export async function createOcr({
   detectorLimit = preset === "fast" ? 768 : 1792,
   tileSize = 0, anchorLayout = false, sessionOptions = {},
   allowedChars, beamSearch = false, sectionLayout = preset === "document",
-  rotation = 0, orientationModel, tableModel, tableDetectorModel, words = false, recoverEmpty = false,
+  rotation = 0, orientationModel, tableModel, tableDetectorModel, words = false,
+  recoverEmpty = false, recoverSideways = false,
   recognizerLimit = preset === "fast" ? 768 : 1280,
   stripHeight = preset !== "fast" && tileSize === 0 ? 320 : 0,
 }) {
@@ -119,6 +120,8 @@ export async function createOcr({
   if (typeof beamSearch !== "boolean") throw new TypeError("Beam search must be a boolean");
   if (typeof words !== "boolean") throw new TypeError("Words must be a boolean");
   if (typeof recoverEmpty !== "boolean") throw new TypeError("recoverEmpty must be a boolean");
+  if (typeof recoverSideways !== "boolean") throw new TypeError("recoverSideways must be a boolean");
+  const retryEmpty = recoverEmpty || recoverSideways;
   if (![0, 90, 180, 270].includes(rotation)) {
     throw new RangeError("Page rotation must be 0, 90, 180, or 270");
   }
@@ -418,7 +421,7 @@ export async function createOcr({
   let closing;
   async function recognizePageWithRetry(page, tableRequest) {
     let regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
-    if (!recoverEmpty || regions.length) return regions;
+    if (!retryEmpty || regions.length) return regions;
     const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
     if (limit !== undefined) {
       regions = await recognizePage(page, tableRequest, limit, strip, true);
@@ -475,14 +478,16 @@ export async function createOcr({
       if (tableRequest) return recognizeTablePage(source, coordinates);
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const regions = await recognizeRotatedPage(source, correction);
-      if (regions.length || !recoverEmpty || orientation !== undefined || correction !== 0 ||
-          tileSize !== 0 || preset === "line" || (!sectionLayout && preset !== "form")) {
+      if (!retryEmpty || (regions.length && !recoverSideways) || orientation !== undefined ||
+          correction !== 0 || tileSize !== 0 || preset === "line" || (!sectionLayout && preset !== "form")) {
         return regions;
       }
+      const original = rotationEvidence(regions);
+      if (!core.needsSidewaysRetry(original)) return regions;
       const clockwise = await recognizeRotatedPage(source, 90);
       const counterclockwise = await recognizeRotatedPage(source, 270);
       const winner = core.sidewaysRecoveryRotation(
-        rotationEvidence(clockwise), rotationEvidence(counterclockwise));
+        rotationEvidence(clockwise), rotationEvidence(counterclockwise), original);
       if (winner === 90) return clockwise;
       if (winner === 270) return counterclockwise;
       return regions;

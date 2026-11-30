@@ -390,8 +390,18 @@ pub fn recovery_evidence(text : String, confidence : Float) -> Double {
 
 ///|
 #export_name("sidewaysRecoveryRotation")
-pub fn sideways_recovery_rotation(clockwise : Double, counterclockwise : Double) -> Int32 {
-  @vision.sideways_recovery_rotation(clockwise, counterclockwise).degrees()
+pub fn sideways_recovery_rotation(
+  clockwise : Double,
+  counterclockwise : Double,
+  original : Double,
+) -> Int32 {
+  @vision.sideways_recovery_rotation(clockwise, counterclockwise, original~).degrees()
+}
+
+///|
+#export_name("needsSidewaysRetry")
+pub fn needs_sideways_retry(evidence : Double) -> Bool {
+  @vision.needs_sideways_retry(evidence)
 }
 
 ///|

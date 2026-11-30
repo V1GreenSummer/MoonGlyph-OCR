@@ -25,3 +25,11 @@ test "sideways recovery requires substantial high-confidence text and a clear wi
   assert_true(@vision.sideways_recovery_rotation(15.9, 0.0) is Unrotated)
   assert_true(@vision.sideways_recovery_rotation(32.0, 26.0) is Unrotated)
 }
+
+///|
+test "sideways recovery asks for stronger evidence before replacing a nonempty result" {
+  assert_true(@vision.needs_sideways_retry(7.9))
+  assert_false(@vision.needs_sideways_retry(8.0))
+  assert_true(@vision.sideways_recovery_rotation(20.0, 8.0, original=6.0) is Unrotated)
+  assert_true(@vision.sideways_recovery_rotation(27.0, 8.0, original=6.0) is Clockwise)
+}

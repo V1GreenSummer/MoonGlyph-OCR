@@ -57,12 +57,24 @@ pub fn recovery_evidence(text : String, confidence : Float) -> Double {
 
 ///|
 /// Choose a quarter turn only when its text is substantial and clearly stronger.
-pub fn sideways_recovery_rotation(clockwise : Double, counterclockwise : Double) -> PageRotation {
-  if clockwise >= 16.0 && clockwise >= 1.5 * counterclockwise {
+pub fn sideways_recovery_rotation(
+  clockwise : Double,
+  counterclockwise : Double,
+  original~ : Double = 0.0,
+) -> PageRotation {
+  let minimum = 16.0.max(4.0 * original)
+  if clockwise >= minimum && clockwise >= 1.5 * counterclockwise {
     Clockwise
-  } else if counterclockwise >= 16.0 && counterclockwise >= 1.5 * clockwise {
+  } else if counterclockwise >= minimum && counterclockwise >= 1.5 * clockwise {
     Counterclockwise
   } else {
     Unrotated
   }
+}
+
+
+///|
+/// Try alternate orientations only if the original has little confident text.
+pub fn needs_sideways_retry(evidence : Double) -> Bool {
+  evidence < 8.0
 }
