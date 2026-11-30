@@ -166,6 +166,22 @@ async fn read_scan(
 }
 ```
 
+用 v0.17.0 发行包和流式实现，在 Linux 桌面 Chromium 上用同一份八页扫描 PDF 交替运行两轮。两边都以 2,400 像素识别、960 像素生成预览，并通过回调校验结果。逐页文字与页尺寸一致。
+
+| 指标，两轮中位数 | 收集整份结果 | 仅通过回调交付 |
+| --- | ---: | ---: |
+| 最终返回的页数 | 8 | 0 |
+| 整份用时 | 25.13 秒 | 25.05 秒 |
+| 全浏览器峰值 PSS | 619 MiB | 615 MiB |
+
+全浏览器峰值 PSS 包含浏览器进程、PDF.js 与 OCR Worker。两组数值接近，流式模式的直接收益是已处理页面的结果引用可以释放。
+
+```sh
+MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_COMPARE_STREAM=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=960 \
+  node benchmarks/web_pdf_latency.mjs "$NODE_MODULES" "$CHROMIUM" \
+  "$BASELINE_SITE" "$CANDIDATE_SITE" .assets/pdf-real/scans.pdf 2 document 2400
+```
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
