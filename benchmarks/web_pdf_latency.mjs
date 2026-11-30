@@ -7,6 +7,7 @@ const rasterLongEdge = Number(edge);
 const candidatePreview = Number(process.env.MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE ?? edge);
 const compareTextLayer = process.env.MOONBIT_OCR_PDF_COMPARE_TEXT_LAYER === "1";
 const compareStreaming = process.env.MOONBIT_OCR_PDF_COMPARE_STREAM === "1";
+const measureHeap = process.env.MOONBIT_OCR_PDF_MEASURE_HEAP === "1";
 if (!sample || !Number.isInteger(count) || count < 1 || !["fast", "document", "form"].includes(preset) ||
     !Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400 ||
     !Number.isInteger(candidatePreview) || candidatePreview < 1 || candidatePreview > 2400) {
@@ -24,7 +25,18 @@ async function trial(site, size, previewSize, preferTextLayer, collectPages) {
     ].map(asset => ["/ocr/" + asset, resolve(site, "ocr", asset)]),
   ]);
   return withBrowser(resolve(modules), browser, routes, async page => {
-    const measure = () => page.evaluate(async ({ preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages }) => {
+    const cdp = measureHeap ? await page.context().newCDPSession(page) : undefined;
+    const pageHeap = [];
+    if (cdp) {
+      await page.exposeFunction("samplePdfHeap", async (pageNumber) => {
+        await cdp.send("HeapProfiler.collectGarbage");
+        const { usedSize } = await cdp.send("Runtime.getHeapUsage");
+        pageHeap.push({ page: pageNumber, used_bytes: usedSize });
+      });
+    }
+    const measure = () => page.evaluate(async ({
+      preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages, measureHeap,
+    }) => {
       const { createBrowserOcr } = await import("/ocr/browser.mjs");
       const engine = await createBrowserOcr({ preset, words: !compareTextLayer });
       const longTasks = [];
@@ -45,11 +57,12 @@ async function trial(site, size, previewSize, preferTextLayer, collectPages) {
           previewLongEdge: previewSize,
           collectPages,
           ...(preferTextLayer ? { preferTextLayer } : {}),
-          onPage({ width, height, regions }, preview) {
+          onPage({ page, width, height, regions }, preview) {
             firstPage ??= performance.now() - start;
             previewBytes += preview?.size ?? 0;
             pageSizes.push([width, height]);
             pageText.push(regions.map(region => region.text).join("\n"));
+            if (measureHeap) return window.samplePdfHeap(page);
           },
         });
         const total = performance.now() - start;
@@ -67,10 +80,14 @@ async function trial(site, size, previewSize, preferTextLayer, collectPages) {
         observer.disconnect();
         await engine.close();
       }
-    }, { preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages });
-    if (process.env.MOONBIT_OCR_WEB_MEASURE_PSS !== "1") return measure();
-    const { records, memory } = await measureBrowserPss(page, measure);
-    return { ...records, memory };
+    }, { preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages, measureHeap });
+    try {
+      const { records, memory } = process.env.MOONBIT_OCR_WEB_MEASURE_PSS === "1" ?
+        await measureBrowserPss(page, measure) : { records: await measure() };
+      return { ...records, memory, ...(cdp ? { page_heap: pageHeap } : {}) };
+    } finally {
+      await cdp?.detach();
+    }
   });
 }
 

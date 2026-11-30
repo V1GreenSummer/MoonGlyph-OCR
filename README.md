@@ -151,7 +151,7 @@ moon run --target native tools/fetch_models.mbtx .assets/web/models
 
 冷请求包括模型加载和首次识别，合计值为逐页中位数之和。 [发行评测与复现命令](benchmarks/RELEASE.md) · [浏览器与票据实测](benchmarks/BROWSER.md) · [文档场景评测](benchmarks/DOCUMENTS.md)
 
-在同机 Chromium 的 37 页中英文对照中，MoonGlyph OCR 与 PaddleOCR.js 的热请求 P95 分别为 **4.12 秒和 5.01 秒**。两套浏览器构建实际加载的 OCR 资产分别为 **20.78 MiB 和 55.44 MiB**。 [浏览器对照口径与完整结果](benchmarks/BROWSER.md#与-paddleocrjs-的同机对照)
+在同机 Chromium 的 37 页中英文对照中，MoonGlyph OCR v0.17.0 与 PaddleOCR.js 0.4.2 的热请求 P95 分别为 **4.31 秒和 5.64 秒**。两套浏览器构建实际加载的 OCR 资产分别为 **20.92 MiB 和 55.44 MiB**。 [浏览器对照口径与完整结果](benchmarks/BROWSER.md#与-paddleocrjs-的同机对照)
 
 在同机 Linux 单线程测试中，两边均使用 PP-OCRv6 Tiny 档位。6 张图逐图冷启动中位数之和，MoonGlyph OCR 为 **8.43 秒**，官方 PaddleOCR Python 为 **36.93 秒**。 [Python 对照配置与完整结果](benchmarks/RELEASE.md#与官方-paddleocr-python-的同机对照)
 
