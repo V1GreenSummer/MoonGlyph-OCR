@@ -89,6 +89,11 @@ pub(all) struct PdfTablesPage {
 }
 
 ///|
+/// A PNG Blob generated from the same PDF raster as the OCR coordinates.
+#external
+pub type PdfPreview
+
+///|
 #external
 pub type PdfCancellation
 
@@ -304,19 +309,30 @@ extern "js" fn recognize_pdf_json(
   last_page : Int32,
   has_last_page : Bool,
   raster_long_edge : Int32,
+  preview_long_edge : Int32,
   prefer_text_layer : Bool,
   collect_pages : Bool,
   cancellation : PdfCancellation,
   notify : Bool,
+  preview : Bool,
   on_page : (String, Int32) -> Unit raise,
+  on_page_preview : (String, PdfPreview, Int32) -> Unit raise,
 ) -> @js_async.Promise[String] =
-  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, preferTextLayer, collectPages, cancellation, notify, onPage) => {
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, previewLongEdge, preferTextLayer, collectPages, cancellation, notify, preview, onPage, onPagePreview) => {
   #|   const normalize = page => ({
   #|     ...page, regions: page.regions.map(region => ({ ...region, words: region.words ?? [] }))
   #|   });
   #|   const options = { pdfModuleUrl, pdfWorkerUrl, firstPage, rasterLongEdge, preferTextLayer, collectPages, signal: cancellation.signal };
   #|   if (hasLastPage) options.lastPage = lastPage;
-  #|   if (notify) options.onPage = (page, _, total) => onPage(JSON.stringify(normalize(page)), total);
+  #|   if (preview) {
+  #|     options.includePreview = true;
+  #|     options.previewLongEdge = previewLongEdge;
+  #|   }
+  #|   if (notify || preview) options.onPage = (page, image, total) => {
+  #|     const result = JSON.stringify(normalize(page));
+  #|     if (notify) onPage(result, total);
+  #|     if (preview) onPagePreview(result, image, total);
+  #|   };
   #|   const pages = await engine.recognizePdf(source, options);
   #|   return JSON.stringify(pages.map(normalize));
   #| }
@@ -325,7 +341,8 @@ extern "js" fn recognize_pdf_json(
 /// Recognize a PDF locally. Bounds follow the page's raster coordinate space.
 /// When prefer_text_layer is true, supported text-only pages supply line boxes
 /// directly. Open the engine without word boxes or OCR character/orientation filters.
-/// With collect_pages=false, on_page receives each result and the returned array is empty.
+/// Either callback can receive pages in order with collect_pages=false.
+/// on_page_preview also supplies a PNG Blob at up to preview_long_edge pixels.
 pub async fn Engine::recognize_pdf(
   self : Engine,
   source : ImageSource,
@@ -336,8 +353,10 @@ pub async fn Engine::recognize_pdf(
   raster_long_edge~ : Int32 = 2400,
   prefer_text_layer~ : Bool = false,
   collect_pages~ : Bool = true,
+  preview_long_edge~ : Int32 = 960,
   cancellation? : PdfCancellation,
   on_page? : (PdfPage, Int32) -> Unit raise,
+  on_page_preview? : (PdfPage, PdfPreview, Int32) -> Unit raise,
 ) -> Array[PdfPage] {
   let result = recognize_pdf_json(
     self,
@@ -348,13 +367,20 @@ pub async fn Engine::recognize_pdf(
     last_page.unwrap_or(0),
     last_page is Some(_),
     raster_long_edge,
+    preview_long_edge,
     prefer_text_layer,
     collect_pages,
     cancellation.unwrap_or(PdfCancellation::new()),
     on_page is Some(_),
+    on_page_preview is Some(_),
     fn(json, total) raise {
       if on_page is Some(callback) {
         callback(@json.from_json(@json.parse(json)), total)
+      }
+    },
+    fn(json, image, total) raise {
+      if on_page_preview is Some(callback) {
+        callback(@json.from_json(@json.parse(json)), image, total)
       }
     },
   )
