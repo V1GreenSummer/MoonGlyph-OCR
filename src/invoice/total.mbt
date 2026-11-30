@@ -187,6 +187,58 @@ fn total_candidates(
 }
 
 ///|
+fn printed_decimal(text : StringView) -> String? {
+  let digits = text.strip_suffix("元").unwrap_or(text)
+  guard !text.contains(":") &&
+    digits.find(".") is Some(point) &&
+    digits.length() - point == 3 else {
+    return None
+  }
+  complete_amount(text)
+}
+
+///|
+fn repeated_amount(lines : Array[Line], label : @ocr.Box) -> String? {
+  let height = label.bottom.to_double() - label.top.to_double()
+  guard height > 0.0 else { return None }
+  let neighbors = right_neighbors(lines, label, height, 16.0, 0.65)
+  guard neighbors is [(_, candidate)] &&
+    candidate.bounds is Some(box) &&
+    printed_decimal(candidate.text[:]) is Some(value) else {
+    return None
+  }
+  let center = (box.top.to_double() + box.bottom.to_double()) / 2.0
+  for line in lines {
+    guard line.bounds is Some(other) && other.bottom > other.top else {
+      continue
+    }
+    let below = (other.top.to_double() + other.bottom.to_double()) / 2.0 -
+      center
+    if below >= 2.5 * height &&
+      below <= 8.0 * height &&
+      (other.right.to_double() - box.right.to_double()).abs() <= 0.6 * height &&
+      printed_decimal(line.text[:]) == Some(value) {
+      return Some(value)
+    }
+  }
+  None
+}
+
+///|
+fn repeated_total_candidates(lines : Array[Line]) -> Set[String] {
+  let totals : Set[String] = Set([])
+  for line in lines {
+    let label = line.text[:].trim_end(chars=":")
+    if (label == "合计金额" || label == "合计金额(元)") &&
+      line.bounds is Some(box) &&
+      repeated_amount(lines, box) is Some(amount) {
+      totals.insert(amount)
+    }
+  }
+  totals
+}
+
+///|
 /// Extract the printed numeric total on one Chinese invoice or receipt page.
 /// Return a decimal string with two fractional digits. Conflicting totals at
 /// the same label priority leave the result empty.
@@ -198,6 +250,9 @@ pub fn extract_total(lines : Array[Line]) -> String? {
   }
   if totals.is_empty() {
     totals = total_candidates(lines, AdjacentBoxes)
+  }
+  if totals.is_empty() {
+    totals = repeated_total_candidates(lines)
   }
   if totals.length() == 1 {
     totals.iter().next()

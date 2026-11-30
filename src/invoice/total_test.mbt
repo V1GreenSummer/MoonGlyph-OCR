@@ -176,3 +176,41 @@ test "invoice total accepts a staggered immediately adjacent amount" {
   assert_eq(@invoice.extract_total([label, other_row]), None)
   assert_eq(@invoice.extract_total([label, blocker, amount]), None)
 }
+
+///|
+test "distant total requires a unique decimal confirmed below in the same column" {
+  let label : @invoice.Line = {
+    text: "合计金额(元):",
+    bounds: Some(@ocr.Box::new(0, 10, 80, 30)),
+  }
+  let amount : @invoice.Line = {
+    text: "1,200.50",
+    bounds: Some(@ocr.Box::new(310, 12, 380, 32)),
+  }
+  let confirmation : @invoice.Line = {
+    text: "1200.50",
+    bounds: Some(@ocr.Box::new(310, 102, 382, 122)),
+  }
+  let other_column = {
+    ..confirmation,
+    bounds: Some(@ocr.Box::new(330, 102, 405, 122)),
+  }
+  let other_amount = { ..confirmation, text: "1200.51", }
+  let intervening : @invoice.Line = {
+    text: "已付金额",
+    bounds: Some(@ocr.Box::new(180, 10, 260, 30)),
+  }
+  let weak = { ..label, text: "合计", }
+  assert_eq(
+    @invoice.extract_total([confirmation, label, amount]),
+    Some("1200.50"),
+  )
+  assert_eq(@invoice.extract_total([label, amount]), None)
+  assert_eq(@invoice.extract_total([label, amount, other_column]), None)
+  assert_eq(@invoice.extract_total([label, amount, other_amount]), None)
+  assert_eq(@invoice.extract_total([weak, amount, confirmation]), None)
+  assert_eq(
+    @invoice.extract_total([label, intervening, amount, confirmation]),
+    None,
+  )
+}
