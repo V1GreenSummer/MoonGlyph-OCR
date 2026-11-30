@@ -75,7 +75,7 @@ async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.R
 
 在应用启动或首次识别时调用 `@browser.Engine::open("/ocr/browser.mjs", preset=Document, words=true)`。处理扫描表单或票据时可选 `preset=Form`。传入 PDF 时调用 `engine.recognize_pdf`，并传入 `pdf_module_url` 和 `pdf_worker_url`，即可获得 `Array[@browser.PdfPage]`。 [独立 MoonBit 网页示例](examples/browser-client)
 
-通过 `first_page`、`last_page` 选择页码范围，`on_page` 接收单页结果和页数。需要让用户取消时，创建 `@browser.PdfCancellation::new()`，传给 `cancellation`，并在按钮事件中调用 `abort()`。
+通过 `first_page`、`last_page` 选择页码范围，`on_page` 接收单页结果和页数。页面结果由应用逐页处理时，可以同时设置 `collect_pages=false`，让 OCR 引擎在回调完成后丢弃该页的结果引用。需要让用户取消时，创建 `@browser.PdfCancellation::new()`，传给 `cancellation`，并在按钮事件中调用 `abort()`。
 
 要从中文票据中读取编号，再导入 `V1GreenSummer/moonglyph-ocr/invoice`，将识别后的行直接传给字段提取函数。处理 PDF 时传入对应页的 `page.regions`。编号以字符串返回，保留前导零。 [字段和评测](benchmarks/DOCUMENTS.md#中文票据字段)
 

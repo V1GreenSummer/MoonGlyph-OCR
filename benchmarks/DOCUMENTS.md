@@ -144,6 +144,28 @@ MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=960 \
   "$BASELINE_SITE" "$CANDIDATE_SITE" .assets/pdf-real/scans.pdf 2 document 2400
 ```
 
+### 逐页处理 PDF
+
+使用 JavaScript 时，给 `recognizePdf` 传入 `collectPages: false` 和 `onPage`。MoonBit 对应 `collect_pages=false` 和 `on_page`。回调收到相同的页码、文字和坐标，结束时返回空数组。JavaScript 会等待异步回调完成再处理下一页，调用方可以逐页写入文件、保存到数据库或更新网页。浏览器演示也以这一模式处理 PDF。
+
+从 URL 或 `Blob` 读入的 PDF 数据可以直接交给 PDF.js 的 Worker。传入 `Uint8Array` 或 `ArrayBuffer` 时保留调用方的原始数据，因此同一份字节仍可以用于下载、预览或再次识别。
+
+```moonbit
+async fn read_scan(
+  engine : @browser.Engine,
+  source : @browser.ImageSource,
+  consume : (@browser.PdfPage, Int32) -> Unit raise,
+) -> Unit {
+  ignore(engine.recognize_pdf(
+    source,
+    pdf_module_url="/ocr/pdfjs/pdf.mjs",
+    pdf_worker_url="/ocr/pdfjs/pdf.worker.mjs",
+    collect_pages=false,
+    on_page=consume,
+  ))
+}
+```
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)

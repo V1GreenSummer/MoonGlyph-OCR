@@ -6,13 +6,14 @@ const count = Number(repetitions);
 const rasterLongEdge = Number(edge);
 const candidatePreview = Number(process.env.MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE ?? edge);
 const compareTextLayer = process.env.MOONBIT_OCR_PDF_COMPARE_TEXT_LAYER === "1";
+const compareStreaming = process.env.MOONBIT_OCR_PDF_COMPARE_STREAM === "1";
 if (!sample || !Number.isInteger(count) || count < 1 || !["fast", "document", "form"].includes(preset) ||
     !Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400 ||
     !Number.isInteger(candidatePreview) || candidatePreview < 1 || candidatePreview > 2400) {
   throw new Error("Usage: web_pdf_latency.mjs MODULES BROWSER|- BASELINE_SITE|- CANDIDATE_SITE PDF [REPETITIONS] [PRESET] [CANDIDATE_RASTER_LONG_EDGE]");
 }
 
-async function trial(site, size, previewSize, preferTextLayer) {
+async function trial(site, size, previewSize, preferTextLayer, collectPages) {
   const routes = new Map([
     ["/sample.pdf", resolve(sample)],
     ...[
@@ -23,7 +24,7 @@ async function trial(site, size, previewSize, preferTextLayer) {
     ].map(asset => ["/ocr/" + asset, resolve(site, "ocr", asset)]),
   ]);
   return withBrowser(resolve(modules), browser, routes, async page => {
-    const measure = () => page.evaluate(async ({ preset, size, previewSize, compareTextLayer, preferTextLayer }) => {
+    const measure = () => page.evaluate(async ({ preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages }) => {
       const { createBrowserOcr } = await import("/ocr/browser.mjs");
       const engine = await createBrowserOcr({ preset, words: !compareTextLayer });
       const longTasks = [];
@@ -32,6 +33,8 @@ async function trial(site, size, previewSize, preferTextLayer) {
       if (supportsLongTasks) observer.observe({ type: "longtask" });
       let firstPage;
       let previewBytes = 0;
+      const pageSizes = [];
+      const pageText = [];
       const start = performance.now();
       try {
         const pages = await engine.recognizePdf("/sample.pdf", {
@@ -40,10 +43,13 @@ async function trial(site, size, previewSize, preferTextLayer) {
           rasterLongEdge: size,
           includePreview: true,
           previewLongEdge: previewSize,
+          collectPages,
           ...(preferTextLayer ? { preferTextLayer } : {}),
-          onPage(_page, preview) {
+          onPage({ width, height, regions }, preview) {
             firstPage ??= performance.now() - start;
             previewBytes += preview?.size ?? 0;
+            pageSizes.push([width, height]);
+            pageText.push(regions.map(region => region.text).join("\n"));
           },
         });
         const total = performance.now() - start;
@@ -52,15 +58,16 @@ async function trial(site, size, previewSize, preferTextLayer) {
           first_page_ms: firstPage,
           total_ms: total,
           preview_bytes: previewBytes,
-          page_sizes: pages.map(({ width, height }) => [width, height]),
-          page_text: pages.map(page => page.regions.map(region => region.text).join("\n")),
+          page_sizes: pageSizes,
+          page_text: pageText,
+          returned_pages: pages.length,
           main_thread_long_tasks_ms: supportsLongTasks ? longTasks : null,
         };
       } finally {
         observer.disconnect();
         await engine.close();
       }
-    }, { preset, size, previewSize, compareTextLayer, preferTextLayer });
+    }, { preset, size, previewSize, compareTextLayer, preferTextLayer, collectPages });
     if (process.env.MOONBIT_OCR_WEB_MEASURE_PSS !== "1") return measure();
     const { records, memory } = await measureBrowserPss(page, measure);
     return { ...records, memory };
@@ -76,9 +83,10 @@ for (let repeat = 0; repeat < count; repeat++) {
   }
   for (const [label, site] of builds) {
     const candidateTrial = label === "candidate";
-    const controlled = candidateTrial || compareTextLayer;
+    const controlled = candidateTrial || compareTextLayer || compareStreaming;
     results[label].push(await trial(site, controlled ? rasterLongEdge : 2400,
-      controlled ? candidatePreview : 2400, candidateTrial && compareTextLayer));
+      controlled ? candidatePreview : 2400, candidateTrial && compareTextLayer,
+      !(candidateTrial && compareStreaming)));
   }
 }
 console.log(JSON.stringify(results, null, 2));
