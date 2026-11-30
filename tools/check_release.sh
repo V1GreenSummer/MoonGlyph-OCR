@@ -195,6 +195,11 @@ def write_pdf(name, objects):
     (output / name).write_bytes(pdf)
 
 write_pdf("mixed.pdf", objects)
+damaged = objects.copy()
+damaged[7] = stream(scan)
+# The middle branch declares one page but has an invalid Kids entry.
+damaged[3] = b"<< /Type /Pages /Parent 2 0 R /Count 1 /Kids 9 >>"
+write_pdf("damaged-page.pdf", damaged)
 objects[2] = objects[2].replace(b"/Contents", b"/Rotate 90 /Contents")
 write_pdf("mixed-rotated.pdf", objects)
 
@@ -618,6 +623,7 @@ MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$outpu
   MOONBIT_OCR_TEST_TABLE_DETECTOR="$table_detector" MOONBIT_OCR_TEST_AUTO_TABLE_IMAGE="$output/two-tables.png" \
   MOONBIT_OCR_TEST_AUTO_TABLE_PDF="$output/two-tables.pdf" \
   MOONBIT_OCR_TEST_RECOVERY_IMAGE="$output/small-print.png" \
+MOONBIT_OCR_TEST_DAMAGED_PDF="$output/damaged-page.pdf" \
   node tools/smoke_browser_client.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$output/browser-client" "$output/smoke.png" 'Open text 2026' "$output/image-only.pdf"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \

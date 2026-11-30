@@ -74,6 +74,7 @@ form.addEventListener("submit", async (event) => {
       activePreset = preset;
     }
     status.textContent = "Recognizing…";
+    let failedPages = 0;
     if (pdf) {
       await active.recognizePdf(file, {
         pdfModuleUrl: "./pdfjs/pdf.mjs",
@@ -82,6 +83,12 @@ form.addEventListener("submit", async (event) => {
         previewLongEdge: 960,
         collectPages: false,
         signal: controller.signal,
+        onPageError(page, error, total) {
+          failedPages++;
+          const message = document.createElement("p");
+          message.textContent = `Could not recognize page ${page} of ${total}. ${error?.message ?? String(error)}`;
+          previews.append(message);
+        },
         onPage(page, preview, total) {
           addPreview(preview, page);
           const pageText = page.regions.map(({ text }) => text).join("\n");
@@ -98,7 +105,8 @@ form.addEventListener("submit", async (event) => {
         image.close();
       }
     }
-    status.textContent = text.value.trim() ? "Recognition complete." : "No text found.";
+    const completion = text.value.trim() ? "Recognition complete." : "No text found.";
+    status.textContent = failedPages ? `${completion} ${failedPages} ${failedPages === 1 ? "page" : "pages"} failed.` : completion;
   } catch (error) {
     status.textContent = controller?.signal.aborted ? "Recognition cancelled." :
       error instanceof Error ? error.message : String(error);

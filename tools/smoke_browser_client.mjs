@@ -225,6 +225,17 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  if (process.env.MOONBIT_OCR_TEST_DAMAGED_PDF) {
+    await page.locator("input[type=file]").setInputFiles(resolve(process.env.MOONBIT_OCR_TEST_DAMAGED_PDF));
+    await page.getByRole("button", { name: "Recognize" }).click();
+    await page.waitForFunction(() => !document.querySelector("button[type=submit]").disabled);
+    assert.equal(await page.getByRole("status").textContent(), "Recognition complete. 1 page failed.");
+    assert.deepEqual(await page.locator("figcaption").allTextContents(), ["Page 1", "Page 3"]);
+    assert.match(await page.locator("#previews").innerText(), /Could not recognize page 2 of 3/);
+    const pages = (await page.locator("textarea").inputValue()).split("\n\n");
+    assert.equal(pages.length, 2);
+    assert.ok(pages.every(text => text.includes(expected)));
+  }
   const atDetectorLimit = await page.evaluate(async () => {
     const { openOcrAtDetectorLimit, readUrl, closeOcr } = await import("/client.mjs");
     const invalid = await openOcrAtDetectorLimit("/ocr/browser.mjs", 0)

@@ -175,12 +175,19 @@
     try {
       engine ??= await openOcr("./ocr/browser.mjs");
       status.textContent = "Recognizing…";
+      let failedPages = 0;
       if (pdf) {
         await previewPdf(engine, file, controller, (json, preview, total) => {
           const page = JSON.parse(json);
           appendText(page.regions);
           showPage(preview, page);
           status.textContent = "Recognized " + page.page + " of " + total + " pages…";
+        }, (page, error, total) => {
+          failedPages++;
+          const notice = document.createElement("p");
+          notice.textContent = `Could not recognize page ${page} of ${total}. ${error}`;
+          previews.append(notice);
+          source.hidden = false;
         });
       } else {
         const regions = JSON.parse(await readFile(engine, file));
@@ -192,7 +199,8 @@
           showPage(file, { width, height, regions });
         }
       }
-      status.textContent = output.value.trim() ? "Recognition complete." : "No text found.";
+      const completion = output.value.trim() ? "Recognition complete." : "No text found.";
+      status.textContent = failedPages ? `${completion} ${failedPages} ${failedPages === 1 ? "page" : "pages"} failed.` : completion;
     } catch (error) {
       status.textContent = controller?.signal.aborted ? "Recognition cancelled." : error.message ?? String(error);
     } finally {

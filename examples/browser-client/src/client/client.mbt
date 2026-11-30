@@ -217,6 +217,7 @@ pub fn preview_pdf(
   file : @browser.ImageSource,
   cancellation : @browser.PdfCancellation,
   render : (String, @browser.PdfPreview, Int32) -> Unit,
+  failed : (Int32, String, Int32) -> Unit,
 ) -> @js_async.Promise[Unit] {
   @js_async.Promise::from_async(() => {
     ignore(engine.recognize_pdf(
@@ -225,6 +226,7 @@ pub fn preview_pdf(
       pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
       collect_pages=false,
       cancellation~,
+      on_page_error=(page, message, total) => failed(page, message, total),
       on_page_preview=(page, image, total) => {
         render(ToJson::to_json(page).stringify(), image, total)
       },

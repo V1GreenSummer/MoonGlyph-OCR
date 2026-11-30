@@ -323,11 +323,13 @@ extern "js" fn recognize_pdf_json(
   collect_pages : Bool,
   cancellation : PdfCancellation,
   notify : Bool,
+  continue_on_error : Bool,
   preview : Bool,
   on_page : (String, Int32) -> Unit raise,
+  on_page_error : (Int32, String, Int32) -> Unit raise,
   on_page_preview : (String, PdfPreview, Int32) -> Unit raise,
 ) -> @js_async.Promise[String] =
-  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, previewLongEdge, preferTextLayer, collectPages, cancellation, notify, preview, onPage, onPagePreview) => {
+  #| async (engine, source, pdfModuleUrl, pdfWorkerUrl, firstPage, lastPage, hasLastPage, rasterLongEdge, previewLongEdge, preferTextLayer, collectPages, cancellation, notify, continueOnError, preview, onPage, onPageError, onPagePreview) => {
   #|   const normalize = page => ({
   #|     ...page, regions: page.regions.map(region => ({ ...region, words: region.words ?? [] }))
   #|   });
@@ -342,6 +344,9 @@ extern "js" fn recognize_pdf_json(
   #|     if (notify) onPage(result, total);
   #|     if (preview) onPagePreview(result, image, total);
   #|   };
+  #|   if (continueOnError) options.onPageError = (page, error, total) => {
+  #|     onPageError(page, error?.message ?? String(error), total);
+  #|   };
   #|   const pages = await engine.recognizePdf(source, options);
   #|   return JSON.stringify(pages.map(normalize));
   #| }
@@ -352,6 +357,8 @@ extern "js" fn recognize_pdf_json(
 /// directly. Open the engine without word boxes or OCR character/orientation filters.
 /// Either callback can receive pages in order with collect_pages=false.
 /// on_page_preview also supplies a PNG Blob at up to preview_long_edge pixels.
+/// Passing on_page_error lets later pages proceed after a page fails. Its
+/// arguments are the original page number, error message, and selected page count.
 pub async fn Engine::recognize_pdf(
   self : Engine,
   source : ImageSource,
@@ -365,6 +372,7 @@ pub async fn Engine::recognize_pdf(
   preview_long_edge~ : Int32 = 960,
   cancellation? : PdfCancellation,
   on_page? : (PdfPage, Int32) -> Unit raise,
+  on_page_error? : (Int32, String, Int32) -> Unit raise,
   on_page_preview? : (PdfPage, PdfPreview, Int32) -> Unit raise,
 ) -> Array[PdfPage] {
   let result = recognize_pdf_json(
@@ -381,10 +389,16 @@ pub async fn Engine::recognize_pdf(
     collect_pages,
     cancellation.unwrap_or(PdfCancellation::new()),
     on_page is Some(_),
+    on_page_error is Some(_),
     on_page_preview is Some(_),
     fn(json, total) raise {
       if on_page is Some(callback) {
         callback(@json.from_json(@json.parse(json)), total)
+      }
+    },
+    fn(page, message, total) raise {
+      if on_page_error is Some(callback) {
+        callback(page, message, total)
       }
     },
     fn(json, image, total) raise {

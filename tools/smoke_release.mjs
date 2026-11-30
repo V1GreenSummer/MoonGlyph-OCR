@@ -22,7 +22,11 @@ if (pdf) {
   }
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
-if (pdf && lineFixtures) routes.set("/blank-page-check.pdf", resolve(lineFixtures, "blank-page-check.pdf"));
+if (pdf && lineFixtures) {
+  for (const name of ["blank-page-check.pdf", "damaged-page.pdf"]) {
+    routes.set("/" + name, resolve(lineFixtures, name));
+  }
+}
 if (lineFixtures) {
   for (const name of ["progressive-partial.jpg", "empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png", "recovery-tiny.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
@@ -183,6 +187,74 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.deepEqual(pages.map(page => page.page), [1, 2, 3]);
     assert.deepEqual(pages[1].regions, []);
     assert.ok([pages[0], pages[2]].every(page => page.regions.some(region => region.text === expected)));
+  }
+  if (pdf && lineFixtures) {
+    const result = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const engine = await createBrowserOcr({ words: true });
+      try {
+        const source = "/damaged-page.pdf";
+        const settings = {
+          pdfModuleUrl: "/pdfjs/pdf.mjs", pdfWorkerUrl: "/pdfjs/pdf.worker.mjs",
+          rasterLongEdge: 896, previewLongEdge: 450, includePreview: true,
+        };
+        const strictPages = [];
+        let strictFailure;
+        try {
+          await engine.recognizePdf(source, { ...settings, onPage: page => strictPages.push(page.page) });
+        } catch (error) {
+          strictFailure = error.message;
+        }
+        const events = [];
+        const pages = await engine.recognizePdf(source, {
+          ...settings,
+          onPage(page, preview, total) {
+            events.push({ page: page.page, total, preview: preview.size });
+          },
+          async onPageError(page, error, total) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            events.push({ page, total, error: error.message });
+          },
+        });
+        const stopped = [];
+        const controller = new AbortController();
+        let cancellation;
+        try {
+          await engine.recognizePdf(source, {
+            ...settings, includePreview: false, signal: controller.signal,
+            onPage(page) { stopped.push(page.page); },
+            onPageError() { controller.abort("stop at damaged page"); },
+          });
+        } catch (error) {
+          cancellation = String(error);
+        }
+        let consumerFailure;
+        let recovered = 0;
+        try {
+          await engine.recognizePdf(source, {
+            ...settings,
+            onPage() { throw new Error("consumer rejected page"); },
+            onPageError() { recovered++; },
+          });
+        } catch (error) {
+          consumerFailure = error.message;
+        }
+        return { strictPages, strictFailure, events, pages, stopped, cancellation, consumerFailure, recovered };
+      } finally {
+        await engine.close();
+      }
+    });
+    assert.deepEqual(result.strictPages, [1]);
+    assert.match(result.strictFailure, /kids object is not an array/);
+    assert.deepEqual(result.events.map(event => [event.page, event.total]), [[1, 3], [2, 3], [3, 3]]);
+    assert.match(result.events[1].error, /kids object is not an array/);
+    assert.ok(result.events[0].preview > 0 && result.events[2].preview > 0);
+    assert.deepEqual(result.pages.map(page => page.page), [1, 3]);
+    assert.ok(result.pages.every(page => page.regions.some(region => region.text === expected)));
+    assert.deepEqual(result.stopped, [1]);
+    assert.equal(result.cancellation, "stop at damaged page");
+    assert.equal(result.consumerFailure, "consumer rejected page");
+    assert.equal(result.recovered, 0);
   }
   if (pdf) {
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));

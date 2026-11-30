@@ -149,7 +149,7 @@ function pdfTablePixelWindow(region, width, height) {
 }
 
 async function recognizePdfPages(recognizePage, source, {
-  pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
+  pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, onPageError, includePreview = false,
   rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false, collectPages = true,
 } = {}, tableRegion) {
   if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
@@ -160,6 +160,9 @@ async function recognizePdfPages(recognizePage, source, {
   }
   if (typeof preferTextLayer !== "boolean") throw new TypeError("preferTextLayer must be a boolean");
   if (typeof collectPages !== "boolean") throw new TypeError("collectPages must be a boolean");
+  if (onPageError !== undefined && typeof onPageError !== "function") {
+    throw new TypeError("onPageError must be a callback");
+  }
   if (!collectPages && typeof onPage !== "function") {
     throw new TypeError("PDF streaming requires an onPage callback");
   }
@@ -196,51 +199,68 @@ async function recognizePdfPages(recognizePage, source, {
         }
         const pages = [];
         const canvas = document.createElement("canvas");
+        async function readPage(page) {
+          const input = await pdf.getPage(page);
+          let regions;
+          let width;
+          let height;
+          try {
+            const size = input.getViewport({ scale: 1 });
+            const viewport = input.getViewport({ scale: rasterLongEdge / Math.max(size.width, size.height) });
+            width = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.width)));
+            height = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.height)));
+            if (preferTextLayer) {
+              try {
+                regions = await pdfTextRegions(input, viewport, width, height, pdfjs, signal);
+              } catch {
+                signal?.throwIfAborted();
+              }
+            }
+            if (!regions || (onPage && includePreview)) {
+              canvas.width = width;
+              canvas.height = height;
+              const context = canvas.getContext("2d", { willReadFrequently: !regions });
+              renderTask = input.render({ canvas, canvasContext: context, viewport });
+              await renderTask.promise;
+            }
+          } finally {
+            renderTask = undefined;
+            input.cleanup();
+          }
+          signal?.throwIfAborted();
+          const pixelWindow = pdfTablePixelWindow(tableRegion, width, height);
+          const pixels = regions ? undefined : canvas.getContext("2d").getImageData(...(pixelWindow ?? [0, 0, width, height]));
+          const previewTask = onPage && includePreview ? makePdfPreview(canvas, previewLongEdge) : undefined;
+          // Preview encoding has captured its bitmap. Release the render canvas before inference.
+          canvas.width = canvas.height = 0;
+          // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
+          const content = regions ? { regions } : recognizePage(pixels, signal, pixelWindow?.slice(0, 2));
+          const [ocr, preview] = await Promise.allSettled([content, previewTask]);
+          if (ocr.status === "rejected") throw ocr.reason;
+          if (preview.status === "rejected") throw preview.reason;
+          return {
+            result: { page, width, height, ...ocr.value },
+            preview: preview.value,
+          };
+        }
         try {
+          const total = end - firstPage + 1;
           for (let page = firstPage; page <= end; page++) {
             signal?.throwIfAborted();
-            const input = await pdf.getPage(page);
-            let regions;
-            let width;
-            let height;
+            let rendered;
             try {
-              const size = input.getViewport({ scale: 1 });
-              const viewport = input.getViewport({ scale: rasterLongEdge / Math.max(size.width, size.height) });
-              width = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.width)));
-              height = Math.max(1, Math.min(rasterLongEdge, Math.ceil(viewport.height)));
-              if (preferTextLayer) {
-                try {
-                  regions = await pdfTextRegions(input, viewport, width, height, pdfjs, signal);
-                } catch {
-                  signal?.throwIfAborted();
-                }
-              }
-              if (!regions || (onPage && includePreview)) {
-                canvas.width = width;
-                canvas.height = height;
-                const context = canvas.getContext("2d", { willReadFrequently: !regions });
-                renderTask = input.render({ canvas, canvasContext: context, viewport });
-                await renderTask.promise;
-              }
-            } finally {
-              renderTask = undefined;
-              input.cleanup();
+              rendered = await readPage(page);
+            } catch (error) {
+              signal?.throwIfAborted();
+              if (!onPageError) throw error;
+              canvas.width = canvas.height = 0;
+              await onPageError(page, error, total);
+              signal?.throwIfAborted();
+              continue;
             }
+            if (collectPages) pages.push(rendered.result);
             signal?.throwIfAborted();
-            const pixelWindow = pdfTablePixelWindow(tableRegion, width, height);
-            const pixels = regions ? undefined : canvas.getContext("2d").getImageData(...(pixelWindow ?? [0, 0, width, height]));
-            const previewTask = onPage && includePreview ? makePdfPreview(canvas, previewLongEdge) : undefined;
-            // Preview encoding has captured its bitmap. Release the render canvas before inference.
-            canvas.width = canvas.height = 0;
-            // Wait for both tasks so a failed preview cannot leave the OCR worker busy.
-            const content = regions ? { regions } : recognizePage(pixels, signal, pixelWindow?.slice(0, 2));
-            const [ocr, preview] = await Promise.allSettled([content, previewTask]);
-            if (ocr.status === "rejected") throw ocr.reason;
-            if (preview.status === "rejected") throw preview.reason;
-            const result = { page, width, height, ...ocr.value };
-            if (collectPages) pages.push(result);
-            signal?.throwIfAborted();
-            if (onPage) await onPage(result, preview.value, end - firstPage + 1);
+            if (onPage) await onPage(rendered.result, rendered.preview, total);
             signal?.throwIfAborted();
           }
           return pages;
