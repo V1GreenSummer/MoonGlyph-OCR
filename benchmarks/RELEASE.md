@@ -181,6 +181,33 @@ v0.3.0 提供可选的 `--recover-empty`。快速预设首轮为空时，用分�
 
 20 张已有识别结果的正向控制图和 24 张无文字控制图逐张输出一致，包含无文字控制中旧版已有的 6 张误报。在历史失败、横置、正向和无文字样本中抽取 19 张用 Chromium Worker 复测，返回的文字、行框和词框与 Linux 一致。横置验证集中，多数图片首轮已有短文本，所以本轮主要改善空结果。 Linux 上将进程绑定到同一个逻辑核，交替跑三轮含初始化的 7 图批处理，空结果组耗时中位数从 4.18 秒增至 7.99 秒。复跑历史样本时可沿用上一节的 `document-empty.json`。发行校验脚本生成一张 6 行的横置合成图，并检查 Linux 和浏览器识别与坐标回映。
 
+### 空结果小图的放大重试
+
+从 v0.32.0 起，文档和表单启用空结果重试时，如果已有的检测和方向重试仍为空，小图会放大两倍再做一次整图检测。只有放大后的长边能放入当前检测尺寸上限时才执行。结果沿用空结果重试的置信度门槛，行框和词框换算回输入图。在网页应用中沿用 `recover_empty=true` 或 `recoverEmpty: true`。
+
+用同样的 PP-OCRv6 Tiny 权重和 `--recover-sideways` 对比两个构建。除历史七张外，原始小图取 HierText 测试集中长边不超过 896 像素、有文字标注的 242 张。另从原清单索引 11 起每隔 23 张取图，保留文字标注并将长边缩到最多 320 像素，得到 71 张缩略图。两个分组均排除历史七张。 [HierText 测试集](https://github.com/google-research-datasets/hiertext#dataset-description)
+
+| 输入与指标 | v0.31.0 | 放大重试 |
+| --- | ---: | ---: |
+| 历史七张，有文字输出 | 5 / 7 | 6 / 7 |
+| 历史七张，字符编辑数 | 1,176 | 1,159 |
+| 71 张缩略图，空结果 | 17 | 9 |
+| 71 张缩略图，字符编辑数 | 35,393 | 35,291 |
+| 71 张缩略图，文字和位置均正确的词（共 6,305 个） | 224 | 233 |
+| 242 张原始小图，空结果 | 0 | 0 |
+| 24 张无文字控制图，有输出 | 6 | 6 |
+
+词框计分将标注坐标按源图至缩略图的尺寸比率换算，要求词文字完全相等且交并比 ≥ 0.5。艺术字图恢复了 `FIND` 和 `NO`。远处反光标牌依然为空。242 张原始小图和 24 张无文字控制图的 JSON 输出逐图一致。Linux 和 Chromium 在九张新增文本的真实样本及一张合成小字图上输出相同的文本、行框和词框。发行验收使用 360 × 224 像素的合成图，核对 `Open Gate` 和原图内坐标。
+
+```sh
+python3 benchmarks/hiertext_thumbnails.py hiertext-full-manifest.json document-empty.json .assets/hiertext-small
+/path/to/baseline/moonglyph-ocr --preset document --recover-sideways --words \
+  --batch .assets/hiertext-small/thumb-paths.json > base.ndjson
+/path/to/candidate/moonglyph-ocr --preset document --recover-sideways --words \
+  --batch .assets/hiertext-small/thumb-paths.json > retry.ndjson
+python3 benchmarks/release_scores.py .assets/hiertext-small/thumb-cases.json base=base.ndjson retry=retry.ndjson
+```
+
 ### 低置信度页面的方向恢复
 
 v0.25.0 增加了 `--recover-sideways`。它包含空结果重试，并允许在文档或表单仅有少量高置信度文字时尝试左右各转 90°。旋转结果需要达到最低识别量，明显强于反向结果，并至少拥有原方向四倍的加权证据，才会替换整页结果。JavaScript 使用 `recoverSideways: true`，MoonBit 使用 `@browser.Engine::open(..., preset=Document, recover_sideways=true)`。行框和词框仍使用输入图的像素坐标。
