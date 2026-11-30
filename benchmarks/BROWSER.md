@@ -54,6 +54,25 @@ v0.28.0 把原图采样扩展到了正式旋转识别。分条与分块的检测
 
 逐轮比较完整文字、行框、词框和置信度，输出一致。复跑使用同一个脚本并传入本次比较的两个版本。
 
+### 渐进式 JPEG 的解码内存
+
+v0.35.0 在浏览器 Worker 中用按需加载的 WebAssembly 模块解码渐进式 JPEG，沿用 v0.34.0 的扫描恢复与 EXIF 方向逻辑。浏览器首次遇到渐进式 JPEG 时加载该模块，gzip 后约 98 KiB。
+
+在同一台 Intel Core Ultra 9 285K 的 Linux 桌面主机上，绑定两个逻辑核，用 Chromium 156、PP-OCRv6 Tiny 和 `form` 预设处理 XFUND 的 `zh_val_42.jpg`。该文件大小约 1.8 MiB，图像为 2480 × 3508 像素，内部有一段扫描提前结束。每版各交替测三轮，OCR 模型已加载，计时包含本地加载图片、首次按需加载解码模块和识别。PSS 是浏览器进程组约每 100 毫秒的抽样峰值。
+
+| 三轮中位数 | v0.34.0 | v0.35.0 |
+| --- | ---: | ---: |
+| 浏览器进程组峰值 PSS | 1,018 MiB | 602 MiB |
+| 单张识别耗时 | 5.79 s | 5.15 s |
+
+这张图的文字、行框、词框和置信度逐次一致。完整的 50 页 XFUND 中文集里有 46 张渐进式 JPEG，Chromium 的输出逐字节一致。桌面 WebKit 使用 iPhone 13 模拟视口复查了真实受损图、合成受损图和一张完整图。90 个灰度、RGB、CMYK 和 EXIF 方向组合的解码输出与原有 JavaScript 路径逐像素相同。 [XFUND 扫描恢复评测](RELEASE.md#渐进式-jpeg-扫描恢复)
+
+```sh
+MOONBIT_OCR_WEB_MOONGLYPH_PRESET=form taskset -c 10,11 node benchmarks/web_image_memory.mjs \
+  /path/to/node_modules /path/to/chromium /path/to/v0.34.0-web /path/to/v0.35.0-web \
+  /path/to/zh_val_42.jpg 3
+```
+
 ### 物理设备复测
 
 将 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取，导出的 JSON 只含设备、构建、页数、预览大小和时间等指标。
