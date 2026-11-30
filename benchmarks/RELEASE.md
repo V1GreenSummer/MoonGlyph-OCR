@@ -189,6 +189,42 @@ for mode in default recover; do
 done
 ```
 
+### Tiny 与 Small 检测器对照
+
+在 v0.35.0 的 Linux 发行包上，只替换检测器，识别器均使用同一份 PP-OCRv6 Tiny。两边均开启 `--recover-sideways --words`。HierText 和 ADIP-DocLayNet-English 用 `document` 预设，XFUND 用 `form`。英文与中文表单是与街景不同的两组确认样本。
+
+| 指标 | Tiny 检测器 | Small 检测器 |
+| --- | ---: | ---: |
+| HierText，1,634 张，文字和位置均正确的词 | 81,504 | 84,085 |
+| HierText，正确定位词召回率 | 51.45% | 53.08% |
+| HierText，无任何正确定位词的图片 | 36 | 31 |
+| HierText，无文本输出的图片 | 1 | 3 |
+| HierText，整页字符错误率 | 63.81% | 64.01% |
+| 英文文档，12 页，整页字符错误率 | 15.43% | 15.46% |
+| 中文表单，25 页，整页字符错误率 | 36.49% | 36.65% |
+| 中文表单，文字和位置均正确的答案字段（共 898 个） | 511 | 507 |
+
+在 Tiny 未能正确定位任何词的 36 张图上，Small 让其中 14 张至少读对并定位了一个词。两套检测器各自都有擅长的图片。对 24 张无文字控制图，Tiny 有 6 张输出文字，Small 有 7 张。Small 的定位收益应结合整页转录与误报一起判断。 [原始无文字控制图说明](#横置页面重试)
+
+英文和中文各按本组固定的一个逻辑核交替运行三轮，计入进程与模型初始化，每种配置三轮输出一致。主机为 Intel Core Ultra 9 285K，其他评测与部分轮次同时运行。下表为各组三轮中位数。
+
+| 批处理指标 | Tiny 检测器 | Small 检测器 |
+| --- | ---: | ---: |
+| 英文 12 页，耗时 | 29.28 s | 36.47 s |
+| 英文 12 页，进程峰值 RSS | 116 MiB | 151 MiB |
+| 中文 25 页，耗时 | 57.31 s | 102.61 s |
+| 中文 25 页，进程峰值 RSS | 312 MiB | 345 MiB |
+
+Tiny 是默认配置，适合要控制内存和响应时间的批处理与网页应用。对更重视街景词框召回或整页手稿的任务，可按需选择 Small。将权重放在网页应用的同源静态目录后，JavaScript 用 `detector: "/models/PP-OCRv6_det_small.onnx"`，MoonBit 用 `detector_url="/models/PP-OCRv6_det_small.onnx"`。用 Small 在 Linux 和 Chromium 复测 8 张图，其中 7 张的文字、行框和词框完全一致。另 1 张表单的 65 个文字区域中有 1 个区域的文字和坐标有差异。 [整页手稿实测](DOCUMENTS.md#英文整页手稿) · [Small 权重](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases/tag/v0.35.0)
+
+```sh
+"$NATIVE" --preset document --recover-sideways --words \
+  --detector-model ./PP-OCRv6_det_small.onnx --batch paths.json > small.ndjson
+python3 benchmarks/release_scores.py cases.json tiny=recover.ndjson small=small.ndjson
+```
+
+沿用上一节的词框评测命令，将 `recover.ndjson` 换成 `small.ndjson` 可复跑街景定位结果。中文表单使用同样的批处理命令，将预设换为 `form`。
+
 ### 空结果重试
 
 v0.3.0 提供可选的 `--recover-empty`。快速预设首轮为空时，用分条检测补扫小字。文档预设实际执行分条且首轮为空时，补一次整图检测。重试只保留置信度至少为 0.70 且至少含两个文字字符的结果。网页应用可设置 JavaScript 的 `recoverEmpty: true` 或 MoonBit `Engine::open` 的 `recover_empty=true`。
