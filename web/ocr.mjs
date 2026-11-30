@@ -533,7 +533,23 @@ export async function createOcr({
       }
       const original = rotationEvidence(regions);
       if (!core.needsSidewaysRetry(original)) return regions;
-      return recognizeSideways(source, original, regions);
+      const recovered = await recognizeSideways(source, original, regions);
+      if (recovered.length) return recovered;
+      const enlarged = core.enlargeEmptyPage(source, detectorLimit);
+      if (enlarged === source) return recovered;
+      const retried = await recognizePage(enlarged, false, detectorLimit, 0, true, 0);
+      const restore = (region) => {
+        const [left, top, right, bottom] = rectangle(region);
+        region.bounds = {
+          left: Math.floor(left / 2), top: Math.floor(top / 2),
+          right: Math.ceil(right / 2), bottom: Math.ceil(bottom / 2),
+        };
+      };
+      for (const region of retried) {
+        restore(region);
+        if (region.words) for (const word of region.words) restore(word);
+      }
+      return retried;
     });
     pending = task.catch(() => {});
     return task;

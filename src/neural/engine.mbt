@@ -333,7 +333,7 @@ fn Engine::recognize_source(
   } else {
     (secondary, primary)
   }
-  match @vision.sideways_recovery_rotation(
+  let recovered = match @vision.sideways_recovery_rotation(
     rotation_evidence(clockwise),
     rotation_evidence(counterclockwise),
     original~,
@@ -342,6 +342,20 @@ fn Engine::recognize_source(
     Counterclockwise => counterclockwise
     _ => regions
   }
+  guard recovered.is_empty() &&
+    @vision.enlarge_empty_page(image, detector_limit) is Some(enlarged) else {
+    return recovered
+  }
+  stage("enlarged page detection retry")
+  self.recognize_detection(
+    enlarged, detector_limit, None, None, true, split_form_fields, stage, Unrotated,
+  ).map(region => {
+    ..region,
+    bounds: @vision.halve_bounds(region.bounds),
+    words: region.words.map(words => words.map(word => {
+      word.with_bounds(@vision.halve_bounds(word.bounds))
+    })),
+  })
 }
 
 ///|

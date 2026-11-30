@@ -19,6 +19,24 @@ pub fn empty_detection_retry(
 }
 
 ///|
+/// Double a small image when the detector can use the whole enlarged raster.
+pub fn enlarge_empty_page(
+  page : @image.ImageData,
+  detector_limit : Int32,
+) -> @image.ImageData? {
+  guard page.width.max(page.height) <= detector_limit / 2 else { return None }
+  Some(@image.resize(page, page.width * 2, page.height * 2, Bicubic)) catch {
+    _ => None
+  }
+}
+
+///|
+/// Map the enlarged half-open bounds back to the source pixels.
+pub fn halve_bounds(box : @ocr.Box) -> @ocr.Box {
+  @ocr.Box::new(box.left / 2, box.top / 2, (box.right + 1) / 2, (box.bottom + 1) / 2)
+}
+
+///|
 /// Treat short marks and low-confidence transcriptions conservatively on retry.
 pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
   if !(confidence >= 0.7F) {

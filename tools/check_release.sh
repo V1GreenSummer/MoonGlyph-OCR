@@ -88,6 +88,12 @@ line.save(output / "recovery-blank.png")
 ImageDraw.Draw(line).text((8, 3), "Open text 2026", font=line_font, fill="black")
 line.save(output / "recovery-line.png")
 line.transpose(Image.Transpose.ROTATE_90).save(output / "recovery-line-sideways.png")
+tiny = Image.new("RGB", (1440, 896), (7, 7, 7))
+tiny_draw = ImageDraw.Draw(tiny)
+tiny_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 18)
+for row, label in enumerate(("Small label 47", "Open Gate", "Parcel 250")):
+    tiny_draw.text((176, 120 + 48 * row), label, font=tiny_font, fill=(80, 80, 80))
+tiny.resize((360, 224), Image.Resampling.LANCZOS).save(output / "recovery-tiny.png")
 sideways = Image.new("RGB", (750, 600), "white")
 sideways_draw = ImageDraw.Draw(sideways)
 sideways_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 36)
@@ -278,6 +284,22 @@ for path, width, height in zip(sys.argv[2:], [600, 600, 1200], [750, 750, 1500])
             assert 0 <= bounds["top"] < bounds["bottom"] <= height
         b = region["bounds"]
         assert b["bottom"] - b["top"] > b["right"] - b["left"]
+PYVERIFY
+"$native/moonglyph-ocr" "$output/recovery-tiny.png" --preset document --json | grep -Fx '[]'
+"$native/moonglyph-ocr" "$output/recovery-tiny.png" --preset document --recover-empty --words --json \
+  > "$output/recovery-tiny.json"
+python - "$output/recovery-tiny.json" <<'PYVERIFY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    regions = json.load(source)
+line = next(region for region in regions if region["text"] == "Open Gate")
+assert [word["text"] for word in line["words"]] == ["Open", "Gate"]
+for part in [line, *line["words"]]:
+    bounds = part["bounds"]
+    assert 0 <= bounds["left"] < bounds["right"] <= 360
+    assert 0 <= bounds["top"] < bounds["bottom"] <= 224
 PYVERIFY
 cp -- "$output/models/PP-OCRv6_det_small.onnx" "$output/PP-OCRv6_det_small.onnx"
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"

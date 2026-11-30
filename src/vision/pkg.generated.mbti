@@ -52,6 +52,10 @@ pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool, rotatio
 
 pub fn empty_detection_retry(Int32, Int32, Int32, Int32) -> (Int32, Int32)?
 
+pub fn enlarge_empty_page(@image.ImageData, Int32) -> @image.ImageData?
+
+pub fn halve_bounds(@moonglyph-ocr.Box) -> @moonglyph-ocr.Box
+
 pub fn is_table_alphabet(Array[String]) -> Bool
 
 pub fn join_table_segments(TableLayout, TableLayout, Int32) -> TableLayout raise TableDecodeError

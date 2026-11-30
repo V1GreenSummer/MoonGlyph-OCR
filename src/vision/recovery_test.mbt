@@ -47,3 +47,17 @@ test "sideways probe waits for several strong lines and confirms full OCR" {
   assert_false(@vision.confirms_sideways_probe(30.0, 34.0, 7.0))
   assert_false(@vision.confirms_sideways_probe(27.0, 26.0, 7.0))
 }
+
+///|
+test "empty small-page enlargement has an exact two-to-one mapping" {
+  let image : @image.ImageData = {
+    width: 3,
+    height: 2,
+    data: Bytes::make(24, b'\xff'),
+  }
+  assert_true(@vision.enlarge_empty_page(image, 5) is None)
+  guard @vision.enlarge_empty_page(image, 6) is Some(enlarged) else { fail("expected doubled raster") }
+  assert_eq((enlarged.width, enlarged.height), (6, 4))
+  let bounds = @vision.halve_bounds(@ocr.Box::new(1, 1, 3, 3))
+  assert_eq((bounds.left, bounds.top, bounds.right, bounds.bottom), (0, 0, 2, 2))
+}

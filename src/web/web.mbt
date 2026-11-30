@@ -385,6 +385,12 @@ pub fn empty_detection_retry(
 }
 
 ///|
+#export_name("enlargeEmptyPage")
+pub fn enlarge_empty_page(page : @image.ImageData, limit : Int32) -> @image.ImageData {
+  @vision.enlarge_empty_page(page, limit).unwrap_or(page)
+}
+
+///|
 #export_name("keepRecoveredRegion")
 pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
   @vision.keep_recovered_region(text, confidence)

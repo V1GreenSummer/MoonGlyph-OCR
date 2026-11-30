@@ -23,7 +23,7 @@ if (pdf) {
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 if (lineFixtures) {
-  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png"]) {
+  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png", "recovery-tiny.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
@@ -98,7 +98,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.deepEqual(rotated[0].bounds, { left: 0, top: 0, right: 58, bottom: 345 });
     assert.ok(rotated[0].words?.length > 0);
 
-    const [sideways, stampOnly, stampRecovered, largeRecovered] = await page.evaluate(async () => {
+    const [sideways, smallText, stampOnly, stampRecovered, largeRecovered] = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
       const results = [];
       for (const recoverSideways of [false, true]) {
@@ -106,7 +106,10 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
           preset: "document", words: true, recoverEmpty: !recoverSideways, recoverSideways,
         });
         try {
-          if (!recoverSideways) results.push(await engine.recognize("/recovery-sideways.png"));
+          if (!recoverSideways) {
+            results.push(await engine.recognize("/recovery-sideways.png"));
+            results.push(await engine.recognize("/recovery-tiny.png"));
+          }
           results.push(await engine.recognize("/recovery-sideways-stamp.png"));
           if (recoverSideways) results.push(await engine.recognize("/recovery-sideways-large.png"));
         } finally {
@@ -115,6 +118,13 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
       }
       return results;
     });
+    const gate = smallText.find(({ text }) => text === "Open Gate");
+    assert.ok(gate);
+    assert.deepEqual(gate.words.map(({ text }) => text), ["Open", "Gate"]);
+    for (const { bounds } of [gate, ...gate.words]) {
+      assert.ok(0 <= bounds.left && bounds.left < bounds.right && bounds.right <= 360);
+      assert.ok(0 <= bounds.top && bounds.top < bounds.bottom && bounds.bottom <= 224);
+    }
     assert.deepEqual(stampOnly.map(({ text }) => text), ["OK"]);
     for (const [regions, width, height] of [
       [sideways, 600, 750], [stampRecovered, 600, 750], [largeRecovered, 1200, 1500],
