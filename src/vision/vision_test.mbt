@@ -263,9 +263,13 @@ test "word boxes trim vertical padding for bright and dark strokes" {
       image_width=80,
       image_height=40,
     )[0]
-  fn get_box(image : @image.ImageData, text : String) -> @ocr.Box raise {
+  fn get_box(
+    image : @image.ImageData,
+    text : String,
+    rotation : @vision.PageRotation,
+  ) -> @ocr.Box raise {
     let decoder = @vision.CtcDecoder::new([text])
-    guard decoder.decode_words([0.0F, 1.0F][:], 2, crop, image~)
+    guard decoder.decode_words([0.0F, 1.0F][:], 2, crop, image~, rotation~)
       is Some((_, _, [word])) else {
       fail("expected a located word")
     }
@@ -284,16 +288,31 @@ test "word boxes trim vertical padding for bright and dark strokes" {
     })
     { width: 80, height: 40, data: Bytes::from_array(data[:]), }
   }
-  let dark = get_box(raster(false, true), "COLUMN")
-  let light = get_box(raster(true, true), "COLUMN")
-  let flat = get_box(raster(false, false), "COLUMN")
-  let compact = get_box(raster(false, true), "A")
+  let dark = get_box(raster(false, true), "COLUMN", Unrotated)
+  let light = get_box(raster(true, true), "COLUMN", Unrotated)
+  let flat = get_box(raster(false, false), "COLUMN", Unrotated)
+  let compact = get_box(raster(false, true), "A", Unrotated)
   let outline = crop.text_bounds()
   assert_eq((dark.left, dark.right), (outline.left, outline.right))
   assert_true(dark.top > outline.top && dark.bottom < outline.bottom)
   assert_eq((dark.top, dark.bottom), (light.top, light.bottom))
   assert_eq((flat.top, flat.bottom), (outline.top, outline.bottom))
   assert_eq((compact.top, compact.bottom), (outline.top, outline.bottom))
+  let raster = raster(false, true)
+  let turns : Array[(@vision.PageRotation, @vision.PageRotation)] = [
+    (Clockwise, Counterclockwise),
+    (Counterclockwise, Clockwise),
+    (HalfTurn, HalfTurn),
+  ]
+  for pair in turns {
+    let (inverse, rotation) = pair
+    let transformed = inverse.apply(raster)
+    let bounds = get_box(transformed, "COLUMN", rotation)
+    assert_eq(
+      (bounds.left, bounds.top, bounds.right, bounds.bottom),
+      (dark.left, dark.top, dark.right, dark.bottom),
+    )
+  }
 }
 
 ///|

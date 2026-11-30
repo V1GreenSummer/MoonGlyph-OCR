@@ -37,8 +37,12 @@ fn axis_crop(bounds : @ocr.Box) -> TextCrop {
 
 ///|
 /// Use the full source image when the caller already provided a single text line.
-pub fn whole_line_crop(image : @image.ImageData) -> TextCrop {
-  axis_crop(@ocr.Box::new(0, 0, image.width, image.height))
+pub fn whole_line_crop(
+  image : @image.ImageData,
+  rotation~ : PageRotation = Unrotated,
+) -> TextCrop {
+  let (width, height) = rotation.oriented_size(image)
+  axis_crop(@ocr.Box::new(0, 0, width, height))
 }
 
 ///|

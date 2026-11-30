@@ -132,7 +132,7 @@ pub fn text_regions(Array[Float], width~ : Int32, height~ : Int32, image_width~ 
 
 pub fn use_sideways_probe(Int32, Int32, Int32) -> Bool
 
-pub fn whole_line_crop(@image.ImageData) -> TextCrop
+pub fn whole_line_crop(@image.ImageData, rotation? : PageRotation) -> TextCrop
 
 // Errors
 pub suberror DecodeLimitError {
@@ -152,7 +152,7 @@ pub struct CtcDecoder {
   // private fields
 }
 pub fn CtcDecoder::decode(Self, ArrayView[Float], Int32) -> (String, Float)?
-pub fn CtcDecoder::decode_words(Self, ArrayView[Float], Int32, TextCrop, image? : @image.ImageData, width_limit? : Int32) -> (String, Float, Array[LocatedWord])?
+pub fn CtcDecoder::decode_words(Self, ArrayView[Float], Int32, TextCrop, image? : @image.ImageData, width_limit? : Int32, rotation? : PageRotation) -> (String, Float, Array[LocatedWord])?
 pub fn CtcDecoder::label_count(Self) -> Int32
 pub fn CtcDecoder::new(Array[String], allowed_chars? : String, beam_search? : Bool) -> Self
 

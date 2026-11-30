@@ -19,10 +19,13 @@ fn word_ink_bounds(
   image : @image.ImageData,
   bounds : @ocr.Box,
   characters : Int32,
+  rotation~ : PageRotation = Unrotated,
 ) -> @ocr.Box {
   let { left, top, right, bottom, } = bounds
   let width = right - left
   let height = bottom - top
+  let (page_width, page_height) = rotation.oriented_size(image)
+  let (origin, x_stride, y_stride) = rotation.rgba_strides(image)
   let difference = (height / 12).max(1)
   // Short glyphs can have low-contrast ascenders and descenders, so require
   // room beyond the expected glyph height before trusting the projection.
@@ -32,8 +35,8 @@ fn word_ink_bounds(
     difference < width &&
     left >= 0 &&
     top >= 0 &&
-    right <= image.width &&
-    bottom <= image.height else {
+    right <= page_width &&
+    bottom <= page_height else {
     return bounds
   }
   let column_step = (width - difference - 1) / 96 + 1
@@ -41,11 +44,11 @@ fn word_ink_bounds(
   let rows = (height - 1) / row_step + 1
   let columns = (width - difference - 1) / column_step + 1
   let contrast = Array::makei(rows, row => {
-    let start = ((top + row * row_step) * image.width + left) * 4
+    let start = origin + (top + row * row_step) * y_stride + left * x_stride
     let mut sum = 0
     for column in 0..<columns {
-      let first = start + column * column_step * 4
-      let second = first + difference * 4
+      let first = start + column * column_step * x_stride
+      let second = first + difference * x_stride
       sum += (contrast_luma(image, first) - contrast_luma(image, second)).abs()
     }
     sum

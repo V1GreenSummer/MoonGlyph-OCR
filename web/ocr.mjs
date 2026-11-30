@@ -320,10 +320,8 @@ export async function createOcr({
     return 0;
   }
 
-  function detectMap(page, area, limit, useMap, clockwise = false) {
-    const input = clockwise
-      ? core.clockwiseDetectorInput(page, area, limit, centeredDetector)
-      : core.detectorInput(page, area, limit, centeredDetector);
+  function detectMap(page, area, limit, useMap, rotation = 0) {
+    const input = core.detectorInput(page, area, limit, centeredDetector, rotation);
     return runModel(runtime, det, input, ([batch, channels, height, width, ...extra], data) => {
       if (batch !== 1 || channels !== 1 || extra.length ||
           !Number.isInteger(width) || !Number.isInteger(height) ||
@@ -335,33 +333,31 @@ export async function createOcr({
     });
   }
 
-  function detect(page, area, limit, clockwise = false) {
+  function detect(page, area, limit, rotation = 0) {
     return detectMap(page, area, limit,
-      (width, height, data) => core.detectorCrops(area, width, height, data), clockwise);
+      (width, height, data) => core.detectorCrops(area, width, height, data), rotation);
   }
 
-  async function detectPage(page, limit, stripSize) {
-    const strips = stripSize === 0 ? [] : core.pageStrips(page, stripSize);
-    if (!strips.length) return detect(page, core.pageBounds(page), limit);
+  async function detectPage(page, limit, stripSize, rotation) {
+    const strips = stripSize === 0 ? [] : core.pageStrips(page, stripSize, rotation);
+    if (!strips.length) return detect(page, core.pageBounds(page, rotation), limit, rotation);
     let mosaic;
     for (const strip of strips) {
       await detectMap(page, core.tileBounds(strip), limit, (width, height, data) => {
-        mosaic ??= core.newDetectionMosaic(page, width);
+        mosaic ??= core.newDetectionMosaic(page, width, rotation);
         if (!core.addDetectionStrip(mosaic, strip, width, height, data)) {
           throw new Error("Inconsistent strip detector output");
         }
-      });
+      }, rotation);
     }
     return core.detectionMosaicCrops(mosaic);
   }
 
   const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
 
-  async function readCrop(page, crop, tableRequest, splitFields = false, probeAngle = 0) {
-    const probe = probeAngle !== 0;
-    const input = probe
-      ? core.rotatedRecognizerInput(page, crop, Math.min(recognizerLimit, core.sidewaysProbeRecognizerLimit()), probeAngle)
-      : core.recognizerInputWithLimit(page, crop, recognizerLimit);
+  async function readCrop(page, crop, tableRequest, splitFields = false, rotation = 0, probe = false) {
+    const limit = probe ? Math.min(recognizerLimit, core.sidewaysProbeRecognizerLimit()) : recognizerLimit;
+    const input = core.rotatedRecognizerInput(page, crop, limit, rotation);
     const region = await runModel(runtime, rec, input,
       ([batch, time, classes, ...extra], data) => {
         if (batch !== 1 || extra.length || !Number.isInteger(time) ||
@@ -370,9 +366,9 @@ export async function createOcr({
           throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
         }
         const decoded = splitFields
-          ? core.decodeFormFields(page, crop, data, classes, decoder, recognizerLimit, words)
+          ? core.decodeFormFields(page, crop, data, classes, decoder, recognizerLimit, words, rotation)
           : !probe && (words || tableRequest)
-          ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
+          ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit, rotation)
           : decoder === undefined
           ? core.decodeRegion(crop, data, classes, labels)
           : core.decodeRegionWith(crop, data, classes, decoder);
@@ -389,17 +385,17 @@ export async function createOcr({
     return region;
   }
 
-  async function recognizePage(page, tableRequest, limit, stripSize, recovering = false) {
-    const crops = await detectPage(page, limit, stripSize);
+  async function recognizePage(page, tableRequest, limit, stripSize, recovering, rotation) {
+    const crops = await detectPage(page, limit, stripSize, rotation);
     const anchorCount = anchorLayout ? core.cropCount(crops) : -1;
-    for (const tile of core.pageTiles(page, tileSize)) {
-      core.mergeCrops(crops, tile, await detect(page, core.tileBounds(tile), limit));
+    for (const tile of core.pageTiles(page, tileSize, rotation)) {
+      core.mergeCrops(crops, tile, await detect(page, core.tileBounds(tile), limit, rotation));
     }
     const regions = [];
     const slopes = [];
     for (const crop of core.orderCrops(crops, anchorCount)) {
       const splitFields = preset === "form" && !tableRequest && !recovering && core.canSplitFormFields(crop);
-      const result = await readCrop(page, crop, tableRequest, splitFields);
+      const result = await readCrop(page, crop, tableRequest, splitFields, rotation);
       for (const region of splitFields ? result : [result]) {
         if (region && (!recovering || core.keepRecoveredRegion(region.text, region.confidence))) {
           regions.push(region);
@@ -425,23 +421,22 @@ export async function createOcr({
 
   let pending = Promise.resolve();
   let closing;
-  async function recognizePageWithRetry(page, tableRequest) {
-    let regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
+  async function recognizePageWithRetry(page, tableRequest, rotation = 0) {
+    let regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight, false, rotation);
     if (!retryEmpty || regions.length) return regions;
-    const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
+    const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize, rotation);
     if (limit !== undefined) {
-      regions = await recognizePage(page, tableRequest, limit, strip, true);
+      regions = await recognizePage(page, tableRequest, limit, strip, true, rotation);
     }
     if (preset === "line" && !regions.length) {
-      const region = await readCrop(page, core.wholeLineCrop(page), false);
+      const region = await readCrop(page, core.wholeLineCrop(page, rotation), false, false, rotation);
       if (region && core.keepRecoveredRegion(region.text, region.confidence)) return [region];
     }
     return regions;
   }
 
   async function recognizeRotatedPage(source, correction) {
-    const page = correction === 0 ? source : core.rotatePage(source, correction);
-    const regions = await recognizePageWithRetry(page, false);
+    const regions = await recognizePageWithRetry(source, false, correction);
     if (correction === 0) return regions;
     const restore = (region) => {
       const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
@@ -463,7 +458,7 @@ export async function createOcr({
     let score = 0;
     let lines = 0;
     for (const crop of crops) {
-      const region = await readCrop(page, crop, false, false, angle);
+      const region = await readCrop(page, crop, false, false, angle, true);
       if (region && core.keepRecoveredRegion(region.text, region.confidence)) {
         score += core.recoveryEvidence(region.text, region.confidence);
         lines++;
@@ -474,7 +469,7 @@ export async function createOcr({
 
   async function probeSideways(source) {
     const sample = core.sidewaysProbeCrops(
-      await detect(source, core.clockwisePageBounds(source), core.sidewaysProbeDetectorLimit(), true));
+      await detect(source, core.pageBounds(source, 90), core.sidewaysProbeDetectorLimit(), 90));
     if (sample.length < 3) return [0, 0];
     const clockwise = await scoreSidewaysProbe(source, sample, 90);
     const counterclockwise = await scoreSidewaysProbe(

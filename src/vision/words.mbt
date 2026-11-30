@@ -168,6 +168,7 @@ pub fn CtcDecoder::decode_words(
   crop : TextCrop,
   image? : @image.ImageData,
   width_limit~ : Int32 = default_recognizer_limit,
+  rotation~ : PageRotation = Unrotated,
 ) -> (String, Float, Array[LocatedWord])? {
   let symbols = []
   guard decode_ctc(
@@ -231,6 +232,7 @@ pub fn CtcDecoder::decode_words(
           image,
           word.bounds,
           word.text.to_array().length(),
+          rotation~,
         ),
       }
     }

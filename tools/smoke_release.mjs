@@ -23,7 +23,7 @@ if (pdf) {
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 if (lineFixtures) {
-  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png"]) {
+  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
@@ -76,15 +76,28 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
           await engine.close();
         }
       }
+      const rotated = await createBrowserOcr({
+        preset: "line", detector: "/empty-detector.onnx", words: true, recoverEmpty: true, rotation: 90,
+      });
+      try {
+        attempts.push(await rotated.recognize("/recovery-line-sideways.png"));
+      } finally {
+        await rotated.close();
+      }
       return attempts;
     });
-    const [withoutRecovery, recovered, blank] = results;
+    const [withoutRecovery, recovered, blank, rotated] = results;
     assert.deepEqual(withoutRecovery, []);
     assert.deepEqual(blank, []);
     assert.equal(recovered.length, 1);
     assert.equal(recovered[0].text, expected);
     assert.deepEqual(recovered[0].bounds, { left: 0, top: 0, right: 345, bottom: 58 });
     assert.ok(recovered[0].words?.length > 0);
+    assert.equal(rotated.length, 1);
+    assert.equal(rotated[0].text, expected);
+    assert.deepEqual(rotated[0].bounds, { left: 0, top: 0, right: 58, bottom: 345 });
+    assert.ok(rotated[0].words?.length > 0);
+
     const [sideways, stampOnly, stampRecovered, largeRecovered] = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
       const results = [];

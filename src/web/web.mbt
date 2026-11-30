@@ -351,15 +351,21 @@ pub fn orientation_correction(sums : FloatBuffer) -> Int32 {
 }
 
 ///|
+fn sampling_rotation(degrees : Int32) -> @vision.PageRotation {
+  @vision.PageRotation::from_degrees(degrees).unwrap_or(Unrotated)
+}
+
+///|
 #export_name("wholeLineCrop")
-pub fn whole_line_crop(page : @image.ImageData) -> @vision.TextCrop {
-  @vision.whole_line_crop(page)
+pub fn whole_line_crop(page : @image.ImageData, degrees : Int32) -> @vision.TextCrop {
+  @vision.whole_line_crop(page, rotation=sampling_rotation(degrees))
 }
 
 ///|
 #export_name("pageBounds")
-pub fn page_bounds(page : @image.ImageData) -> @ocr.Box {
-  @ocr.Box::new(0, 0, page.width, page.height)
+pub fn page_bounds(page : @image.ImageData, degrees : Int32) -> @ocr.Box {
+  let (width, height) = sampling_rotation(degrees).oriented_size(page)
+  @ocr.Box::new(0, 0, width, height)
 }
 
 ///|
@@ -369,8 +375,10 @@ pub fn empty_detection_retry(
   limit : Int32,
   strip : Int32,
   tile : Int32,
+  degrees : Int32,
 ) -> FixedArray[Int32] {
-  match @vision.empty_detection_retry(limit, strip, page.height, tile) {
+  let (_, height) = sampling_rotation(degrees).oriented_size(page)
+  match @vision.empty_detection_retry(limit, strip, height, tile) {
     Some((next_limit, next_strip)) => [next_limit, next_strip]
     None => []
   }
@@ -473,11 +481,13 @@ pub fn confirms_sideways_probe(full : Double, probe : Double, original : Double)
 pub fn page_tiles(
   page : @image.ImageData,
   size : Int32,
+  degrees : Int32,
 ) -> FixedArray[@vision.DetectionTile] {
-  if size <= 0 || page.width.max(page.height) <= size {
+  let (width, height) = sampling_rotation(degrees).oriented_size(page)
+  if size <= 0 || width.max(height) <= size {
     []
   } else {
-    let tiles = @vision.detection_tiles(page.width, page.height, size)
+    let tiles = @vision.detection_tiles(width, height, size)
     FixedArray::makei(tiles.length(), index => tiles[index])
   }
 }
@@ -493,8 +503,10 @@ pub fn tile_bounds(tile : @vision.DetectionTile) -> @ocr.Box {
 pub fn page_strips(
   page : @image.ImageData,
   height : Int32,
+  degrees : Int32,
 ) -> FixedArray[@vision.DetectionTile] {
-  let strips = @vision.detection_strips(page.width, page.height, height)
+  let (page_width, page_height) = sampling_rotation(degrees).oriented_size(page)
+  let strips = @vision.detection_strips(page_width, page_height, height)
   FixedArray::makei(strips.length(), index => strips[index])
 }
 
@@ -507,10 +519,12 @@ extern "js" fn allocate_probabilities(size : Int32) -> FixedArray[Float] =
 pub fn new_detection_mosaic(
   page : @image.ImageData,
   width : Int32,
+  degrees : Int32,
 ) -> @vision.DetectionMosaic {
+  let (page_width, page_height) = sampling_rotation(degrees).oriented_size(page)
   @vision.DetectionMosaic::new(
-    page.width,
-    page.height,
+    page_width,
+    page_height,
     width,
     allocate=allocate_probabilities,
   )
@@ -543,8 +557,11 @@ pub fn detector_input(
   area : @ocr.Box,
   limit : Int32,
   centered : Bool,
+  degrees : Int32,
 ) -> JsInput {
-  @vision.build_detector_input(page, area, limit, centered, allocate_input)
+  @vision.build_detector_input(
+    page, area, limit, centered, allocate_input, rotation=sampling_rotation(degrees),
+  )
 }
 
 ///|
@@ -712,7 +729,7 @@ pub fn rotated_recognizer_input(
   width_limit : Int32,
   degrees : Int32,
 ) -> JsInput {
-  let rotation = @vision.PageRotation::from_degrees(degrees).unwrap_or(Unrotated)
+  let rotation = sampling_rotation(degrees)
   @vision.build_recognizer_input(page, crop, allocate_input, width_limit~, rotation~)
 }
 
@@ -810,8 +827,11 @@ pub fn decode_region_words_with_limit(
   classes : Int32,
   decoder : @vision.CtcDecoder,
   width_limit : Int32,
+  degrees : Int32,
 ) -> String {
-  encode_word_region(crop, data, classes, decoder, image=page, width_limit~)
+  encode_word_region(
+    crop, data, classes, decoder, image=page, width_limit~, rotation=sampling_rotation(degrees),
+  )
 }
 
 ///|
@@ -830,9 +850,10 @@ pub fn decode_form_fields(
   decoder : @vision.CtcDecoder,
   width_limit : Int32,
   include_words : Bool,
+  degrees : Int32,
 ) -> String {
   guard decoder.decode_words(
-      borrow_floats(data)[:], classes, crop, image=page, width_limit~,
+      borrow_floats(data)[:], classes, crop, image=page, width_limit~, rotation=sampling_rotation(degrees),
     ) is Some((text, confidence, words)) else {
     return ""
   }
@@ -858,6 +879,7 @@ fn encode_word_region(
   decoder : @vision.CtcDecoder,
   image? : @image.ImageData,
   width_limit~ : Int32 = @vision.default_recognizer_limit,
+  rotation~ : @vision.PageRotation = Unrotated,
 ) -> String {
   guard decoder.decode_words(
       borrow_floats(data)[:],
@@ -865,6 +887,7 @@ fn encode_word_region(
       crop,
       image?,
       width_limit~,
+      rotation~,
     )
     is Some((text, confidence, words)) else {
     return ""

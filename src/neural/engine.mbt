@@ -402,25 +402,24 @@ fn Engine::recognize_rotated_page(
   split_form_fields : Bool,
   stage : (String) -> Unit,
 ) -> Array[TextRegion] raise {
-  match rotation {
-    Unrotated =>
-      self.recognize_page(image, detector_limit, tile_size, split_form_fields, stage)
-    rotation => {
-      let corrected = rotation.apply(image)
-      stage("page rotation")
-      self
-      .recognize_page(corrected, detector_limit, tile_size, split_form_fields, stage)
-      .map(region => {
-        ..region,
-        bounds: rotation.source_bounds(image, region.bounds),
-        words: region.words.map(words => {
-          words.map(word => {
-            word.with_bounds(rotation.source_bounds(image, word.bounds))
-          })
-        }),
-      })
-    }
+  if !(rotation is Unrotated) {
+    stage("page rotation")
   }
+  let regions = self.recognize_page(
+    image, detector_limit, tile_size, split_form_fields, stage, rotation,
+  )
+  if rotation is Unrotated {
+    return regions
+  }
+  regions.map(region => {
+    ..region,
+    bounds: rotation.source_bounds(image, region.bounds),
+    words: region.words.map(words => {
+      words.map(word => {
+        word.with_bounds(rotation.source_bounds(image, word.bounds))
+      })
+    }),
+  })
 }
 
 ///|
@@ -458,27 +457,29 @@ fn Engine::recognize_page(
   tile_size : Int32?,
   split_form_fields : Bool,
   stage : (String) -> Unit,
+  rotation : @vision.PageRotation,
 ) -> Array[TextRegion] raise {
   let regions = self.recognize_detection(
-    image, detector_limit, tile_size, self.strip_height, false, split_form_fields, stage,
+    image, detector_limit, tile_size, self.strip_height, false, split_form_fields, stage, rotation,
   )
   if !self.recover_empty || !regions.is_empty() {
     return regions
   }
+  let (_, height) = rotation.oriented_size(image)
   let retried = if @vision.empty_detection_retry(
-      detector_limit, self.strip_height.unwrap_or(0), image.height, tile_size.unwrap_or(0),
+      detector_limit, self.strip_height.unwrap_or(0), height, tile_size.unwrap_or(0),
     ) is Some((limit, strip)) {
     stage("empty detection retry")
     self.recognize_detection(
-      image, limit, None, if strip == 0 { None } else { Some(strip) }, true, split_form_fields, stage,
+      image, limit, None, if strip == 0 { None } else { Some(strip) }, true, split_form_fields, stage, rotation,
     )
   } else {
     regions
   }
   if self.line_layout && retried.is_empty() {
     stage("line recognition retry")
-    let crop = @vision.whole_line_crop(image)
-    let (text, confidence, words) = self.read_region(image, crop)
+    let crop = @vision.whole_line_crop(image, rotation~)
+    let (text, confidence, words) = self.read_region(image, crop, rotation~)
     if @vision.keep_recovered_region(text, confidence) {
       return [{ text, bounds: crop.text_bounds(), confidence, words, }]
     }
@@ -496,21 +497,23 @@ fn Engine::recognize_detection(
   recovering : Bool,
   split_form_fields : Bool,
   stage : (String) -> Unit,
+  rotation : @vision.PageRotation,
 ) -> Array[TextRegion] raise {
-  let page = @ocr.Box::new(0, 0, image.width, image.height)
+  let (width, height) = rotation.oriented_size(image)
+  let page = @ocr.Box::new(0, 0, width, height)
   let crops = match strip_height {
-    Some(height) if height < image.height =>
-      self.detect_strips(image, height, detector_limit, stage)
-    _ => self.detect(image, page, detector_limit, stage)
+    Some(strip) if strip < height =>
+      self.detect_strips(image, strip, detector_limit, stage, rotation)
+    _ => self.detect(image, page, detector_limit, stage, rotation~)
   }
   let anchor_count = if self.anchor_layout {
     Some(crops.length())
   } else {
     None
   }
-  if tile_size is Some(size) && size < image.width.max(image.height) {
-    for tile in @vision.detection_tiles(image.width, image.height, size) {
-      let candidates = self.detect(image, tile.window, detector_limit, stage)
+  if tile_size is Some(size) && size < width.max(height) {
+    for tile in @vision.detection_tiles(width, height, size) {
+      let candidates = self.detect(image, tile.window, detector_limit, stage, rotation~)
       @vision.merge_tile_crops(crops, tile, candidates)
     }
   }
@@ -525,7 +528,7 @@ fn Engine::recognize_detection(
   for crop in ordered {
     let locate_fields = split_form_fields && !recovering && self.row_layout &&
       crop.can_split_form_fields()
-    let (text, confidence, words) = self.read_region(image, crop, locate_words=locate_fields)
+    let (text, confidence, words) = self.read_region(image, crop, locate_words=locate_fields, rotation~)
     if text == "" || confidence < 0.45F ||
       (recovering && !@vision.keep_recovered_region(text, confidence)) {
       continue
@@ -646,17 +649,20 @@ fn Engine::detect_strips(
   strip_height : Int32,
   detector_limit : Int32,
   stage : (String) -> Unit,
+  rotation : @vision.PageRotation,
 ) -> Array[@vision.TextCrop] raise {
+  let (page_width, page_height) = rotation.oriented_size(image)
   let mut mosaic = None
-  for strip in @vision.detection_strips(image.width, image.height, strip_height) {
+  for strip in @vision.detection_strips(page_width, page_height, strip_height) {
     let (width, height, probabilities) = self.detect_map(
       image,
       strip.window,
       detector_limit,
       stage,
+      rotation~,
     )
     let page = mosaic.unwrap_or_else(() => {
-      @vision.DetectionMosaic::new(image.width, image.height, width)
+      @vision.DetectionMosaic::new(page_width, page_height, width)
     })
     if !page.add(strip, width, height, probabilities[:]) {
       raise InvalidModel("inconsistent strip detector output")
@@ -706,6 +712,7 @@ fn Engine::read_region(
             crop,
             image~,
             width_limit~,
+            rotation~,
           )
           is Some((text, confidence, words)) {
           return (text, confidence, Some(words))

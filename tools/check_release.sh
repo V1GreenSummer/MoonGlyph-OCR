@@ -87,6 +87,7 @@ line = Image.new("RGB", (345, 58), "white")
 line.save(output / "recovery-blank.png")
 ImageDraw.Draw(line).text((8, 3), "Open text 2026", font=line_font, fill="black")
 line.save(output / "recovery-line.png")
+line.transpose(Image.Transpose.ROTATE_90).save(output / "recovery-line-sideways.png")
 sideways = Image.new("RGB", (750, 600), "white")
 sideways_draw = ImageDraw.Draw(sideways)
 sideways_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 36)
@@ -245,6 +246,7 @@ check_line() {
 }
 check_line "$output/recovery-line.png" | grep -Fx '[]'
 check_line "$output/recovery-line.png" --recover-empty | grep -F 'Open text 2026'
+check_line "$output/recovery-line-sideways.png" --recover-empty --rotate 90 | grep -F 'Open text 2026'
 check_line "$output/recovery-blank.png" --recover-empty | grep -Fx '[]'
 "$native/moonglyph-ocr" "$output/recovery-sideways.png" --preset document --json | grep -Fx '[]'
 "$native/moonglyph-ocr" "$output/recovery-sideways.png" --preset document --recover-empty --words --json \
