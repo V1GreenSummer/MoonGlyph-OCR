@@ -172,15 +172,35 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         };
         const pageRange = await engine.recognizePdf("/sample.pdf", previewOptions);
         const previewRange = await engine.recognizePdf("/sample.pdf", { ...previewOptions, previewLongEdge: 640 });
-        return { seen, aborted, activeAborted, invalidSize, previewFailed,
+        const bytes = new Uint8Array(await (await fetch("/sample.pdf")).arrayBuffer());
+        const source = bytes.slice();
+        const streamed = [];
+        const streamReturn = await engine.recognizePdf(bytes, {
+          ...setup, firstPage: 2, lastPage: 2, rasterLongEdge: 1600, collectPages: false,
+          async onPage(page, _preview, total) {
+            await Promise.resolve();
+            streamed.push([page, total]);
+          },
+        });
+        let invalidStream = false;
+        try {
+          await engine.recognizePdf("/sample.pdf", { ...setup, collectPages: false });
+        } catch (error) {
+          invalidStream = error instanceof TypeError;
+        }
+        return { seen, aborted, activeAborted, invalidSize, previewFailed, invalidStream,
           previews, sameRegions: JSON.stringify(previewRange) === JSON.stringify(pageRange),
+          sameStream: JSON.stringify(streamed) === JSON.stringify([[pageRange[0], 1]]),
+          streamReturn: streamReturn.length,
+          bytesPreserved: bytes.length === source.length && bytes.every((byte, index) => byte === source[index]),
           range: pageRange.map(page => [page.page, Math.max(page.width, page.height)]) };
       } finally {
         await engine.close();
       }
     });
     assert.deepEqual(lifecycle, { seen: [[1, 2, true]], aborted: true, activeAborted: true,
-      invalidSize: true, previewFailed: true, previews: [1600, 640], sameRegions: true, range: [[2, 1600]] });
+      invalidSize: true, previewFailed: true, invalidStream: true, previews: [1600, 640],
+      sameRegions: true, sameStream: true, streamReturn: 0, bytesPreserved: true, range: [[2, 1600]] });
   }
   if (mixedPdf) {
     const hybrid = await page.evaluate(async () => {

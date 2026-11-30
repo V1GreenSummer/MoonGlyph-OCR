@@ -138,7 +138,7 @@ async function pdfTextRegions(page, viewport, width, height, pdfjs, signal) {
 
 async function recognizePdfPages(recognizePage, source, {
   pdfModuleUrl, pdfWorkerUrl, pdfOptions, firstPage = 1, lastPage, signal, onPage, includePreview = false,
-  rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false,
+  rasterLongEdge = 2400, previewLongEdge = rasterLongEdge, preferTextLayer = false, collectPages = true,
 } = {}) {
   if (!Number.isInteger(rasterLongEdge) || rasterLongEdge < 320 || rasterLongEdge > 2400) {
     throw new RangeError("PDF raster long edge must be an integer from 320 to 2400");
@@ -147,10 +147,16 @@ async function recognizePdfPages(recognizePage, source, {
     throw new RangeError("PDF preview long edge must be an integer from 1 to 2400");
   }
   if (typeof preferTextLayer !== "boolean") throw new TypeError("preferTextLayer must be a boolean");
+  if (typeof collectPages !== "boolean") throw new TypeError("collectPages must be a boolean");
+  if (!collectPages && typeof onPage !== "function") {
+    throw new TypeError("PDF streaming requires an onPage callback");
+  }
   if (!pdfModuleUrl || !pdfWorkerUrl) {
     throw new TypeError("PDF recognition requires PDF.js module and worker URLs");
   }
-  const data = (await readOcrInput(source, signal)).slice();
+  const encoded = await readOcrInput(source, signal);
+  // PDF.js transfers the buffer to its worker. Copy only caller-owned bytes.
+  const data = source instanceof Uint8Array || source instanceof ArrayBuffer ? encoded.slice() : encoded;
   const pdfjs = await import(new URL(pdfModuleUrl, document.baseURI).href);
   signal?.throwIfAborted();
   const port = new Worker(new URL(pdfWorkerUrl, document.baseURI), { type: "module" });
@@ -219,7 +225,7 @@ async function recognizePdfPages(recognizePage, source, {
             if (ocr.status === "rejected") throw ocr.reason;
             if (preview.status === "rejected") throw preview.reason;
             const result = { page, width, height, ...ocr.value };
-            pages.push(result);
+            if (collectPages) pages.push(result);
             signal?.throwIfAborted();
             if (onPage) await onPage(result, preview.value, end - firstPage + 1);
             signal?.throwIfAborted();
