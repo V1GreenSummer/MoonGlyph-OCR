@@ -33,3 +33,17 @@ test "sideways recovery asks for stronger evidence before replacing a nonempty r
   assert_true(@vision.sideways_recovery_rotation(20.0, 8.0, original=6.0) is Unrotated)
   assert_true(@vision.sideways_recovery_rotation(27.0, 8.0, original=6.0) is Clockwise)
 }
+
+///|
+test "sideways probe waits for several strong lines and confirms full OCR" {
+  assert_true(@vision.use_sideways_probe(1200, 900, 1792))
+  assert_false(@vision.use_sideways_probe(1199, 900, 1792))
+  assert_false(@vision.use_sideways_probe(1800, 900, 768))
+  assert_true(@vision.sideways_probe_rotation(40.0, 3, 9.0, 2) is Clockwise)
+  assert_true(@vision.sideways_probe_rotation(7.0, 1, 40.0, 3) is Counterclockwise)
+  assert_true(@vision.sideways_probe_rotation(40.0, 2, 1.0, 0) is Unrotated)
+  assert_true(@vision.sideways_probe_rotation(40.0, 3, 11.0, 3) is Unrotated)
+  assert_true(@vision.confirms_sideways_probe(40.0, 34.0, 7.0))
+  assert_false(@vision.confirms_sideways_probe(30.0, 34.0, 7.0))
+  assert_false(@vision.confirms_sideways_probe(27.0, 26.0, 7.0))
+}

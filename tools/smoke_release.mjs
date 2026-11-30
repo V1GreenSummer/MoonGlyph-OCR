@@ -23,7 +23,7 @@ if (pdf) {
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 if (lineFixtures) {
-  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png"]) {
+  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
@@ -85,7 +85,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.equal(recovered[0].text, expected);
     assert.deepEqual(recovered[0].bounds, { left: 0, top: 0, right: 345, bottom: 58 });
     assert.ok(recovered[0].words?.length > 0);
-    const [sideways, stampOnly, stampRecovered] = await page.evaluate(async () => {
+    const [sideways, stampOnly, stampRecovered, largeRecovered] = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
       const results = [];
       for (const recoverSideways of [false, true]) {
@@ -95,6 +95,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         try {
           if (!recoverSideways) results.push(await engine.recognize("/recovery-sideways.png"));
           results.push(await engine.recognize("/recovery-sideways-stamp.png"));
+          if (recoverSideways) results.push(await engine.recognize("/recovery-sideways-large.png"));
         } finally {
           await engine.close();
         }
@@ -102,14 +103,16 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
       return results;
     });
     assert.deepEqual(stampOnly.map(({ text }) => text), ["OK"]);
-    for (const regions of [sideways, stampRecovered]) {
+    for (const [regions, width, height] of [
+      [sideways, 600, 750], [stampRecovered, 600, 750], [largeRecovered, 1200, 1500],
+    ]) {
       assert.deepEqual(regions.map(({ text }) => text),
         Array.from({ length: 6 }, (_, index) => "Page orientation check " + (index + 1)));
       for (const region of regions) {
         assert.ok(region.words?.length);
         for (const { bounds: b } of [region, ...region.words]) {
-          assert.ok(0 <= b.left && b.left < b.right && b.right <= 600);
-          assert.ok(0 <= b.top && b.top < b.bottom && b.bottom <= 750);
+          assert.ok(0 <= b.left && b.left < b.right && b.right <= width);
+          assert.ok(0 <= b.top && b.top < b.bottom && b.bottom <= height);
         }
         const b = region.bounds;
         assert.ok(b.bottom - b.top > b.right - b.left);

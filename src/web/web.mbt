@@ -405,6 +405,53 @@ pub fn needs_sideways_retry(evidence : Double) -> Bool {
 }
 
 ///|
+#export_name("useSidewaysProbe")
+pub fn use_sideways_probe(page : @image.ImageData, detector_limit : Int32) -> Bool {
+  @vision.use_sideways_probe(page.width, page.height, detector_limit)
+}
+
+///|
+#export_name("sidewaysProbeDetectorLimit")
+pub fn sideways_probe_detector_limit() -> Int32 {
+  @vision.sideways_probe_detector_limit
+}
+
+///|
+#export_name("sidewaysProbeRecognizerLimit")
+pub fn sideways_probe_recognizer_limit() -> Int32 {
+  @vision.sideways_probe_recognizer_limit
+}
+
+///|
+#export_name("sidewaysProbeCrops")
+pub fn sideways_probe_crops(crops : Array[@vision.TextCrop]) -> FixedArray[@vision.TextCrop] {
+  let sample = @vision.sideways_probe_crops(crops)
+  FixedArray::makei(sample.length(), index => sample[index])
+}
+
+///|
+#export_name("oppositeSidewaysProbeCrops")
+pub fn opposite_sideways_probe_crops(
+  page : @image.ImageData,
+  crops : FixedArray[@vision.TextCrop],
+) -> FixedArray[@vision.TextCrop] {
+  let mapped = @vision.opposite_sideways_probe_crops(page, Array::makei(crops.length(), index => crops[index]))
+  FixedArray::makei(mapped.length(), index => mapped[index])
+}
+
+///|
+#export_name("sidewaysProbeRotation")
+pub fn sideways_probe_rotation(a : Double, a_lines : Int32, b : Double, b_lines : Int32) -> Int32 {
+  @vision.sideways_probe_rotation(a, a_lines, b, b_lines).degrees()
+}
+
+///|
+#export_name("confirmsSidewaysProbe")
+pub fn confirms_sideways_probe(full : Double, probe : Double, original : Double) -> Bool {
+  @vision.confirms_sideways_probe(full, probe, original)
+}
+
+///|
 #export_name("pageTiles")
 pub fn page_tiles(
   page : @image.ImageData,

@@ -301,12 +301,38 @@ fn Engine::recognize_source(
   let original = rotation_evidence(regions)
   guard @vision.needs_sideways_retry(original) else { return regions }
   stage("sideways page retry")
-  let clockwise = self.recognize_rotated_page(
-    image, Clockwise, detector_limit, None, split_form_fields, stage,
+  let (hint, probe_evidence) = if self.recover_sideways &&
+    @vision.use_sideways_probe(image.width, image.height, detector_limit) {
+    self.probe_sideways_direction(image, stage) catch {
+      _ => {
+        stage("sideways probe unavailable")
+        (Unrotated, 0.0)
+      }
+    }
+  } else {
+    (Unrotated, 0.0)
+  }
+  let (first, second) : (@vision.PageRotation, @vision.PageRotation) = if hint is Counterclockwise {
+    (Counterclockwise, Clockwise)
+  } else {
+    (Clockwise, Counterclockwise)
+  }
+  let primary = self.recognize_rotated_page(
+    image, first, detector_limit, None, split_form_fields, stage,
   )
-  let counterclockwise = self.recognize_rotated_page(
-    image, Counterclockwise, detector_limit, None, split_form_fields, stage,
+  if !(hint is Unrotated) &&
+    @vision.confirms_sideways_probe(rotation_evidence(primary), probe_evidence, original) {
+    stage("sideways probe confirmed")
+    return primary
+  }
+  let secondary = self.recognize_rotated_page(
+    image, second, detector_limit, None, split_form_fields, stage,
   )
+  let (clockwise, counterclockwise) = if first is Clockwise {
+    (primary, secondary)
+  } else {
+    (secondary, primary)
+  }
   match @vision.sideways_recovery_rotation(
     rotation_evidence(clockwise),
     rotation_evidence(counterclockwise),
@@ -316,6 +342,48 @@ fn Engine::recognize_source(
     Counterclockwise => counterclockwise
     _ => regions
   }
+}
+
+///|
+fn Engine::probe_sideways_direction(
+  self : Engine,
+  image : @image.ImageData,
+  stage : (String) -> Unit,
+) -> (@vision.PageRotation, Double) raise {
+  let page = @vision.PageRotation::apply(Clockwise, image)
+  let bounds = @ocr.Box::new(0, 0, page.width, page.height)
+  let crops = @vision.sideways_probe_crops(
+    self.detect(page, bounds, @vision.sideways_probe_detector_limit, stage),
+  )
+  guard crops.length() >= 3 else { return (Unrotated, 0.0) }
+  let (clockwise, clockwise_lines) = self.probe_sideways(page, crops)
+  let opposite = @vision.PageRotation::apply(HalfTurn, page)
+  let (counterclockwise, counterclockwise_lines) = self.probe_sideways(
+    opposite, @vision.opposite_sideways_probe_crops(page, crops),
+  )
+  stage("sideways direction probe")
+  let hint = @vision.sideways_probe_rotation(
+    clockwise, clockwise_lines, counterclockwise, counterclockwise_lines,
+  )
+  (hint, clockwise.max(counterclockwise))
+}
+
+///|
+fn Engine::probe_sideways(
+  self : Engine,
+  page : @image.ImageData,
+  crops : Array[@vision.TextCrop],
+) -> (Double, Int32) raise {
+  let mut score = 0.0
+  let mut lines = 0
+  for crop in crops {
+    let (text, confidence, _) = self.read_region(page, crop, probe=true)
+    if @vision.keep_recovered_region(text, confidence) {
+      score += @vision.recovery_evidence(text, confidence)
+      lines += 1
+    }
+  }
+  (score, lines)
 }
 
 ///|
@@ -606,11 +674,17 @@ fn Engine::read_region(
   image : @image.ImageData,
   crop : @vision.TextCrop,
   locate_words~ : Bool = false,
+  probe~ : Bool = false,
 ) -> (String, Float, Array[@vision.LocatedWord]?) raise {
+  let width_limit = if probe {
+    self.recognizer_limit.min(@vision.sideways_probe_recognizer_limit)
+  } else {
+    self.recognizer_limit
+  }
   let input = @vision.recognizer_input(
     image,
     crop,
-    width_limit=self.recognizer_limit,
+    width_limit~,
   )
   let (shape, probabilities) = infer(
     self.runtime,
@@ -621,13 +695,13 @@ fn Engine::read_region(
   )
   match shape {
     [1L, _, classes] if classes > 0L && classes <= 2_147_483_647L => {
-      if self.words || locate_words {
+      if !probe && (self.words || locate_words) {
         if self.decoder.decode_words(
             probabilities[:],
             classes.to_int(),
             crop,
             image~,
-            width_limit=self.recognizer_limit,
+            width_limit~,
           )
           is Some((text, confidence, words)) {
           return (text, confidence, Some(words))

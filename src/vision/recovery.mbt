@@ -78,3 +78,65 @@ pub fn sideways_recovery_rotation(
 pub fn needs_sideways_retry(evidence : Double) -> Bool {
   evidence < 8.0
 }
+
+///|
+/// A smaller whole-page detector pass suffices to sample long text lines.
+pub let sideways_probe_detector_limit : Int32 = 640
+
+///|
+pub let sideways_probe_recognizer_limit : Int32 = 384
+
+///|
+pub fn use_sideways_probe(width : Int32, height : Int32, detector_limit : Int32) -> Bool {
+  width.max(height) >= 1200 && detector_limit >= 1024
+}
+
+///|
+/// Use the widest detected rows. Reading a small fixed number bounds probe cost.
+pub fn sideways_probe_crops(crops : Array[TextCrop]) -> Array[TextCrop] {
+  crops.sort_by((a, b) => {
+    let first = a.bounds.right - a.bounds.left
+    let second = b.bounds.right - b.bounds.left
+    let order = second.compare(first)
+    if order != 0 { order } else { a.bounds.top.compare(b.bounds.top) }
+  })
+  Array::makei(crops.length().min(6), index => crops[index])
+}
+
+///|
+pub fn sideways_probe_rotation(
+  clockwise : Double,
+  clockwise_lines : Int32,
+  counterclockwise : Double,
+  counterclockwise_lines : Int32,
+) -> PageRotation {
+  if clockwise >= 32.0 && clockwise_lines >= 3 && clockwise >= 4.0 * counterclockwise {
+    Clockwise
+  } else if counterclockwise >= 32.0 && counterclockwise_lines >= 3 &&
+    counterclockwise >= 4.0 * clockwise {
+    Counterclockwise
+  } else {
+    Unrotated
+  }
+}
+
+///|
+pub fn confirms_sideways_probe(full : Double, probe : Double, original : Double) -> Bool {
+  full >= probe.max(16.0).max(4.0 * original)
+}
+
+///|
+/// Both opposite views contain the same rows. Map the probe crops after a half turn.
+pub fn opposite_sideways_probe_crops(
+  page : @image.ImageData,
+  crops : Array[TextCrop],
+) -> Array[TextCrop] {
+  let height = @float.Float::from_int(page.height)
+  crops.map(crop => {
+    ..crop,
+    bounds: HalfTurn.source_bounds(page, crop.bounds),
+    text_bounds: HalfTurn.source_bounds(page, crop.text_bounds),
+    top: height - crop.bottom,
+    bottom: height - crop.top,
+  })
+}

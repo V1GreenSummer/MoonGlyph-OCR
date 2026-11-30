@@ -22,6 +22,8 @@ pub fn[T] build_recognizer_input(@image.ImageData, TextCrop, (Int32, Int32) -> (
 
 pub fn check_encoded_image_size(Int32) -> Unit raise DecodeLimitError
 
+pub fn confirms_sideways_probe(Double, Double, Double) -> Bool
+
 pub fn crop_bgr(@image.ImageData, TextCrop, width~ : Int32, height~ : Int32, padded_width~ : Int32) -> Array[Float]
 
 pub fn crop_table_region(@image.ImageData, @moonglyph-ocr.Box) -> @image.ImageData raise TableDecodeError
@@ -66,6 +68,8 @@ pub fn merge_tile_crops(Array[TextCrop], DetectionTile, Array[TextCrop]) -> Unit
 
 pub fn needs_sideways_retry(Double) -> Bool
 
+pub fn opposite_sideways_probe_crops(@image.ImageData, Array[TextCrop]) -> Array[TextCrop]
+
 pub fn orientation_correction(ArrayView[Float]) -> PageRotation?
 
 pub fn orientation_input(@image.ImageData, Int32, Bool) -> ModelInput
@@ -87,6 +91,14 @@ pub fn[T] row_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
 pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Float) -> Array[T]
 
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
+
+pub fn sideways_probe_crops(Array[TextCrop]) -> Array[TextCrop]
+
+pub let sideways_probe_detector_limit : Int32
+
+pub let sideways_probe_recognizer_limit : Int32
+
+pub fn sideways_probe_rotation(Double, Int32, Double, Int32) -> PageRotation
 
 pub fn sideways_recovery_rotation(Double, Double, original? : Double) -> PageRotation
 
@@ -117,6 +129,8 @@ pub fn text_crops(Array[Float], width~ : Int32, height~ : Int32, image_width~ : 
 pub fn text_crops_view(ArrayView[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
 
 pub fn text_regions(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[@moonglyph-ocr.Box]
+
+pub fn use_sideways_probe(Int32, Int32, Int32) -> Bool
 
 pub fn whole_line_crop(@image.ImageData) -> TextCrop
 

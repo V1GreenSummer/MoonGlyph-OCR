@@ -354,8 +354,9 @@ export async function createOcr({
 
   const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
 
-  async function readCrop(page, crop, tableRequest, splitFields = false) {
-    const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
+  async function readCrop(page, crop, tableRequest, splitFields = false, probe = false) {
+    const limit = probe ? Math.min(recognizerLimit, core.sidewaysProbeRecognizerLimit()) : recognizerLimit;
+    const input = core.recognizerInputWithLimit(page, crop, limit);
     const region = await runModel(runtime, rec, input,
       ([batch, time, classes, ...extra], data) => {
         if (batch !== 1 || extra.length || !Number.isInteger(time) ||
@@ -365,7 +366,7 @@ export async function createOcr({
         }
         const decoded = splitFields
           ? core.decodeFormFields(page, crop, data, classes, decoder, recognizerLimit, words)
-          : words || tableRequest
+          : !probe && (words || tableRequest)
           ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
           : decoder === undefined
           ? core.decodeRegion(crop, data, classes, labels)
@@ -373,7 +374,7 @@ export async function createOcr({
         if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
         return JSON.parse(decoded);
       });
-    if (region && !splitFields) {
+    if (region && !splitFields && !probe) {
       const bounds = core.textBounds?.(crop);
       if (bounds) {
         const [left, top, right, bottom] = bounds;
@@ -453,6 +454,55 @@ export async function createOcr({
       score + core.recoveryEvidence(region.text, region.confidence), 0);
   }
 
+  async function scoreSidewaysProbe(page, crops) {
+    let score = 0;
+    let lines = 0;
+    for (const crop of crops) {
+      const region = await readCrop(page, crop, false, false, true);
+      if (region && core.keepRecoveredRegion(region.text, region.confidence)) {
+        score += core.recoveryEvidence(region.text, region.confidence);
+        lines++;
+      }
+    }
+    return [score, lines];
+  }
+
+  async function probeSideways(source) {
+    const page = core.rotatePage(source, 90);
+    const sample = core.sidewaysProbeCrops(
+      await detect(page, core.pageBounds(page), core.sidewaysProbeDetectorLimit()));
+    if (sample.length < 3) return [0, 0];
+    const clockwise = await scoreSidewaysProbe(page, sample);
+    const counterclockwise = await scoreSidewaysProbe(
+      core.rotatePage(page, 180), core.oppositeSidewaysProbeCrops(page, sample));
+    return [
+      core.sidewaysProbeRotation(...clockwise, ...counterclockwise),
+      Math.max(clockwise[0], counterclockwise[0]),
+    ];
+  }
+
+  async function recognizeSideways(source, original, regions) {
+    let hint = 0;
+    let probe = 0;
+    if (recoverSideways && core.useSidewaysProbe(source, detectorLimit)) {
+      try {
+        [hint, probe] = await probeSideways(source);
+      } catch {
+        // Custom models can require different input shapes. Use their regular inference path.
+      }
+    }
+    const first = hint || 90;
+    const primary = await recognizeRotatedPage(source, first);
+    if (hint && core.confirmsSidewaysProbe(rotationEvidence(primary), probe, original)) return primary;
+    const secondary = await recognizeRotatedPage(source, 360 - first);
+    const [clockwise, counterclockwise] = first === 90 ? [primary, secondary] : [secondary, primary];
+    const winner = core.sidewaysRecoveryRotation(
+      rotationEvidence(clockwise), rotationEvidence(counterclockwise), original);
+    if (winner === 90) return clockwise;
+    if (winner === 270) return counterclockwise;
+    return regions;
+  }
+
   function enqueue(preparePage, { tableRequest = false, tableRegion, automatic = false } = {}) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
@@ -484,13 +534,7 @@ export async function createOcr({
       }
       const original = rotationEvidence(regions);
       if (!core.needsSidewaysRetry(original)) return regions;
-      const clockwise = await recognizeRotatedPage(source, 90);
-      const counterclockwise = await recognizeRotatedPage(source, 270);
-      const winner = core.sidewaysRecoveryRotation(
-        rotationEvidence(clockwise), rotationEvidence(counterclockwise), original);
-      if (winner === 90) return clockwise;
-      if (winner === 270) return counterclockwise;
-      return regions;
+      return recognizeSideways(source, original, regions);
     });
     pending = task.catch(() => {});
     return task;

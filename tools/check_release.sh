@@ -95,6 +95,7 @@ for row in range(6):
                        font=sideways_font, fill="black")
 sideways = sideways.transpose(Image.Transpose.ROTATE_90)
 sideways.save(output / "recovery-sideways.png")
+sideways.resize((1200, 1500), Image.Resampling.LANCZOS).save(output / "recovery-sideways-large.png")
 stamp_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42)
 ImageDraw.Draw(sideways).text((470, 46), "OK", font=stamp_font, fill="black")
 sideways.save(output / "recovery-sideways-stamp.png")
@@ -252,14 +253,18 @@ check_line "$output/recovery-blank.png" --recover-empty | grep -Fx '[]'
   > "$output/recovery-sideways-stamp-baseline.json"
 "$native/moonglyph-ocr" "$output/recovery-sideways-stamp.png" --preset document --recover-sideways --words --json \
   > "$output/recovery-sideways-stamp.json"
+MOONBIT_OCR_PROFILE=1 "$native/moonglyph-ocr" "$output/recovery-sideways-large.png" \
+  --preset document --recover-sideways --words --json \
+  > "$output/recovery-sideways-large.json" 2> "$output/recovery-sideways-large.log"
+grep -F 'sideways probe confirmed' "$output/recovery-sideways-large.log"
 python - "$output/recovery-sideways-stamp-baseline.json" "$output/recovery-sideways.json" \
-  "$output/recovery-sideways-stamp.json" <<'PYVERIFY'
+  "$output/recovery-sideways-stamp.json" "$output/recovery-sideways-large.json" <<'PYVERIFY'
 import json
 import sys
 
 with open(sys.argv[1]) as source:
     assert [region["text"] for region in json.load(source)] == ["OK"]
-for path in sys.argv[2:]:
+for path, width, height in zip(sys.argv[2:], [600, 600, 1200], [750, 750, 1500]):
     with open(path) as source:
         regions = json.load(source)
     assert [region["text"] for region in regions] == [f"Page orientation check {i}" for i in range(1, 7)]
@@ -267,8 +272,8 @@ for path in sys.argv[2:]:
         assert region["words"]
         for part in [region, *region["words"]]:
             bounds = part["bounds"]
-            assert 0 <= bounds["left"] < bounds["right"] <= 600
-            assert 0 <= bounds["top"] < bounds["bottom"] <= 750
+            assert 0 <= bounds["left"] < bounds["right"] <= width
+            assert 0 <= bounds["top"] < bounds["bottom"] <= height
         b = region["bounds"]
         assert b["bottom"] - b["top"] > b["right"] - b["left"]
 PYVERIFY
