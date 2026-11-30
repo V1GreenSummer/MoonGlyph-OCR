@@ -186,7 +186,7 @@ MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_COMPARE_STREAM=1 MOONBIT_OCR_PDF_P
 
 ## 英文手写体
 
-从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录，整页手稿和中文手写需要另测。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
+从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录。整页手稿和中文手写的实测见下文。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
 
 | 引擎 | 字符编辑数 | 字符错误率 | 整行完全正确 |
 | --- | ---: | ---: | ---: |
@@ -251,6 +251,41 @@ python3 benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
   --ocrs /path/to/ocrs /path/to/ocrs-det.onnx /path/to/ocrs-rec.onnx \
   --tesseract "$(command -v tesseract)" --tessdata /path/to/tessdata-fast
 ```
+
+## 英文整页手稿
+
+使用 Bentham ICDAR 2015 重发行版的全部 50 张真实手稿扫描。按长边 2,400 像素统一输入，保留 12 页和 38 页两个原始子集。PAGE XML 提供 1,332 条有文字的行标注，共 47,658 个参考字符。评测使用 Linux 的 `document` 预设。Ocrs 沿用正文的固定提交与模型，Tesseract 5.5.5 使用 `tessdata_fast` 英文权重和 `--psm 3`。 [官方测试集与标注](https://zenodo.org/records/1136294)
+
+返回行框与标注行多边形的外接矩形按 IoU ≥ 0.5 一对一匹配。定位后字符错误率把漏匹配的参考行计为删除、多返回的行计为插入。字符覆盖率独立统计整页中匹配的非空格字符，不依赖阅读顺序。这样可以分别观察找行、转录及输出量。
+
+| 配置 | 匹配行数 | 字符覆盖率 | 定位后字符错误率 |
+| --- | ---: | ---: | ---: |
+| Tiny 检测 + Tiny 识别（默认） | 915 / 1,332 | 70.58% | 72.79% |
+| Tiny 检测 + Small 识别 | 884 / 1,332 | 57.33% | 73.53% |
+| Small 检测 + Tiny 识别 | 994 / 1,332 | 76.86% | 73.13% |
+| Small 检测 + Small 识别 | 963 / 1,332 | 66.09% | 70.60% |
+| Tiny 检测 + 英文 PP-OCRv5 Mobile | 705 / 1,332 | 38.93% | 83.95% |
+| Ocrs | 684 / 1,332 | 63.27% | 105.69% |
+| Tesseract | 578 / 1,332 | 48.20% | 98.05% |
+
+固定 Small 识别器后，Small 检测器多匹配 79 行。两个子集分别从 206 增到 227 行、从 678 增到 736 行。双 Small 的定位后字符错误率最低。Small 检测器配合 Tiny 识别器得到最高的行匹配数和字符覆盖率。双 Small 在从两个子集各选三页的检查中，Linux 和 Chromium 返回了完全相同的文字和行框。
+
+六页另在 Intel Core Ultra 9 285K 的同一逻辑核上交替测量两轮，固定 Small 识别器。整批耗时中位数为 Tiny 检测器 12.45 秒、Small 检测器 40.03 秒，包含模型初始化、读图和识别。检测权重分别约 1.88 MiB 和 9.47 MiB。归档手稿需要优先找全行时可以选 Small，普通扫描仍可从默认配置开始。 [PP-OCRv6 Small 检测模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx)
+
+用 PAGE 多边形裁切扫描，再用 `line` 预设处理同一批 1,332 张裁图。Tiny 检测器搭配 Small 识别器的字符错误率为 49.18%，22 行完全正确，301 行为空。裁图实验仍经过引擎的单行检测与识别。整页和裁图两组结果都反映了历史手稿上的人工校对成本。
+
+Linux 可用 `--detector-model` 和 `--recognizer-model` 分别选权重。浏览器 JavaScript 对应 `detector` 和 `recognizer`，MoonBit 网页组件对应 `detector_url` 和 `recognizer_url`。可选 Small 权重随发行页单独提供，也可在源码中用 `tools/fetch_models.mbtx` 的 `--with-small-detector` 和 `--with-small-recognizer` 下载校验。 [发行包与模型](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases/tag/v0.30.0)
+
+```sh
+python3 benchmarks/handwriting_pages.py prepare ICDAR-HTR-Competition-2015-data.zip .assets/bentham --crop-lines
+./moonglyph-ocr --preset document --detector-model PP-OCRv6_det_small.onnx \
+  --recognizer-model PP-OCRv6_rec_small.onnx --batch .assets/bentham/page-paths.json > bentham-pages.ndjson
+./moonglyph-ocr --preset line --recognizer-model PP-OCRv6_rec_small.onnx \
+  --batch .assets/bentham/line-paths.json > bentham-crops.ndjson
+python3 benchmarks/handwriting_pages.py score .assets/bentham/pages.json bentham-pages.ndjson --oracle bentham-crops.ndjson
+```
+
+若要复跑对照，把 `score` 的第二个参数换成默认 Tiny 等配置各自的批输出，或者先运行脚本的 `ocrs` 和 `tesseract` 子命令。表中的裁图结果对应默认 Tiny 检测器搭配 Small 识别器。
 
 ## 中文手写体
 
