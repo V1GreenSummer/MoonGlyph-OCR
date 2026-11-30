@@ -282,12 +282,19 @@ PYVERIFY
 cp -- "$output/models/PP-OCRv6_det_small.onnx" "$output/PP-OCRv6_det_small.onnx"
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 # The packaged command selects the custom detector through the public flag.
-"$native/moonglyph-ocr" "$output/smoke.png" --detector-model "$output/PP-OCRv6_det_small.onnx" |
+"$native/moonglyph-ocr" "$output/smoke.png" --detector-model "$output/PP-OCRv6_det_small.onnx" \
+  --detector-limit 896 --ocr-threads 2 |
   grep -F 'Open text 2026'
 if "$native/moonglyph-ocr" "$output/smoke.png" --detector-model "$output/missing-detector.onnx" >/dev/null 2>&1; then
   echo "OCR accepted a nonexistent detector override" >&2
   exit 1
 fi
+for option in --detector-limit --ocr-threads; do
+  if "$native/moonglyph-ocr" "$output/smoke.png" "$option" 0 >/dev/null 2>&1; then
+    echo "OCR accepted an invalid value for $option" >&2
+    exit 1
+  fi
+done
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
 table_model=$output/slanet-plus-portable.onnx

@@ -12,10 +12,12 @@ priv struct ModelOptions {
   request : ModelRequest
   preset : Preset?
   detector_path : String?
+  detector_limit : Int32?
   recognizer_path : String?
   alphabet_path : String?
   allowed_chars : String?
   beam_search : Bool
+  ocr_threads : Int32
   rotation : @vision.PageRotation
   words : Bool
   invoice_fields : Bool
@@ -92,7 +94,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --detector-model FILE, --recognizer-model FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --recover-empty | --recover-sideways,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --detector-model FILE, --recognizer-model FILE,\n                --detector-limit PIXELS,\n                --allowed-chars CHARACTERS, --beam, --ocr-threads N,\n                --recover-empty | --recover-sideways,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -101,11 +103,13 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut format = None
   let mut preset : Preset? = None
   let mut detector_path = None
+  let mut detector_limit = None
   let mut recognizer_path = None
   let mut output = None
   let mut alphabet_path = None
   let mut allowed_chars = None
   let mut beam_search = false
+  let mut ocr_threads = None
   let mut words = false
   let mut invoice_fields = false
   let mut rotation : @vision.PageRotation? = None
@@ -215,6 +219,32 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         }
         "--prefer-pdf-text-layer" => {
           prefer_pdf_text_layer = true
+          continue
+        }
+        "--detector-limit" => {
+          let message = "--detector-limit requires one integer from 32 to 2048"
+          guard detector_limit is None && options.get(index) is Some(value) else {
+            raise InvalidUsage(message)
+          }
+          let size = @string.parse_int(value) catch {
+            _ => raise InvalidUsage(message)
+          }
+          guard size >= 32 && size <= 2048 else { raise InvalidUsage(message) }
+          detector_limit = Some(size)
+          index += 1
+          continue
+        }
+        "--ocr-threads" => {
+          let message = "--ocr-threads requires one positive integer"
+          guard ocr_threads is None && options.get(index) is Some(value) else {
+            raise InvalidUsage(message)
+          }
+          let count = @string.parse_int(value) catch {
+            _ => raise InvalidUsage(message)
+          }
+          guard count > 0 else { raise InvalidUsage(message) }
+          ocr_threads = Some(count)
+          index += 1
           continue
         }
         "--pdf-raster-long-edge" => {
@@ -332,10 +362,12 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
     request,
     preset,
     detector_path,
+    detector_limit,
     recognizer_path,
     alphabet_path,
     allowed_chars,
     beam_search,
+    ocr_threads: ocr_threads.unwrap_or(1),
     rotation,
     words,
     invoice_fields,
@@ -400,11 +432,15 @@ async fn run_model(
     if line && options.table_path is Some(_) {
       raise InvalidUsage("the line preset expects an image cropped to one text line")
     }
-    let detector_limit = match @env.get_env_var("MOONBIT_OCR_DETECTOR_LIMIT") {
-      Some(value) => @string.parse_int(value)
-      None if document => 1792
-      None if centered || preset is Some(Fast) => 768
-      None => 960
+    let detector_limit = match options.detector_limit {
+      Some(limit) => limit
+      None =>
+        match @env.get_env_var("MOONBIT_OCR_DETECTOR_LIMIT") {
+          Some(value) => @string.parse_int(value)
+          None if document => 1792
+          None if centered || preset is Some(Fast) => 768
+          None => 960
+        }
     }
     let recognizer_limit = match
       @env.get_env_var("MOONBIT_OCR_RECOGNIZER_LIMIT") {
@@ -419,7 +455,7 @@ async fn run_model(
     let strip_height = match @env.get_env_var("MOONBIT_OCR_STRIP_HEIGHT") {
       Some("0") => None
       Some(value) => Some(@string.parse_int(value))
-      None if document && tile_size is None => Some(320)
+      None if document && tile_size is None && detector_limit >= 320 => Some(320)
       None => None
     }
     let section_layout = match @env.get_env_var("MOONBIT_OCR_SECTION_LAYOUT") {
@@ -445,6 +481,7 @@ async fn run_model(
       alphabet?,
       allowed_chars?=options.allowed_chars,
       beam_search=options.beam_search,
+      threads=options.ocr_threads,
       centered_detector=centered,
       anchor_layout=@env.get_env_var("MOONBIT_OCR_TILE_LAYOUT") ==
         Some("anchored"),
