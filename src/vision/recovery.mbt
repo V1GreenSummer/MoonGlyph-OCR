@@ -130,13 +130,15 @@ pub fn confirms_sideways_probe(full : Double, probe : Double, original : Double)
 pub fn opposite_sideways_probe_crops(
   page : @image.ImageData,
   crops : Array[TextCrop],
+  frame~ : PageRotation = Unrotated,
 ) -> Array[TextCrop] {
-  let height = @float.Float::from_int(page.height)
+  let (width, height) = frame.oriented_size(page)
+  let edge = @float.Float::from_int(height)
   crops.map(crop => {
     ..crop,
-    bounds: HalfTurn.source_bounds(page, crop.bounds),
-    text_bounds: HalfTurn.source_bounds(page, crop.text_bounds),
-    top: height - crop.bottom,
-    bottom: height - crop.top,
+    bounds: half_turn_bounds(width, height, crop.bounds),
+    text_bounds: half_turn_bounds(width, height, crop.text_bounds),
+    top: edge - crop.bottom,
+    bottom: edge - crop.top,
   })
 }

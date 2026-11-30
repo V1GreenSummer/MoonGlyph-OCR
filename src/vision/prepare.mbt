@@ -71,6 +71,7 @@ fn sample_bgr_into(
   detection : Bool,
   data : MutArrayView[Float],
   rgb~ : Bool = false,
+  rotation~ : PageRotation = Unrotated,
 ) -> Unit {
   let { left, top, right, bottom, } = crop.bounds
   let plane = padded_width * height
@@ -83,7 +84,9 @@ fn sample_bgr_into(
   let crop_center = @float.Float::from_int(left + right - 1) * 0.5F
   let tilted = crop.slope != 0.0F
   let min_y = if tilted { 0 } else { top }
-  let max_y = if tilted { image.height - 1 } else { bottom - 1 }
+  let (_, oriented_height) = rotation.oriented_size(image)
+  let max_y = if tilted { oriented_height - 1 } else { bottom - 1 }
+  let (origin, x_stride, y_stride) = rotation.rgba_strides(image)
   let std = [0.229F, 0.224F, 0.225F]
   let mean = [0.485F, 0.456F, 0.406F]
   let channels = if rgb { rgb_channels } else { bgr_channels }
@@ -95,16 +98,15 @@ fn sample_bgr_into(
     let x1 = (x0 + 1).min(right - 1)
     let dx = sx - @float.Float::from_int(x0 - left)
     let shift = (sx + @float.Float::from_int(left) - crop_center) * crop.slope
-    (x0 * 4, x1 * 4, dx, shift)
+    (x0 * x_stride, x1 * x_stride, dx, shift)
   })
   let min_y_float = @float.Float::from_int(min_y)
   let max_y_float = @float.Float::from_int(max_y)
-  let stride = image.width * 4
   fn rows_at(sy : Float) -> (Int32, Int32, Float) {
     let sy = sy.max(min_y_float).min(max_y_float)
     let y0 = sy.to_int()
     let y1 = (y0 + 1).min(max_y)
-    (y0 * stride, y1 * stride, sy - @float.Float::from_int(y0))
+    (origin + y0 * y_stride, origin + y1 * y_stride, sy - @float.Float::from_int(y0))
   }
   for y in 0..<height {
     let sample_y = (@float.Float::from_int(y) + 0.5F) * scale_y -

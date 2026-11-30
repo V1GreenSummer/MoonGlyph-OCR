@@ -350,16 +350,14 @@ fn Engine::probe_sideways_direction(
   image : @image.ImageData,
   stage : (String) -> Unit,
 ) -> (@vision.PageRotation, Double) raise {
-  let page = @vision.PageRotation::apply(Clockwise, image)
-  let bounds = @ocr.Box::new(0, 0, page.width, page.height)
+  let bounds = @ocr.Box::new(0, 0, image.height, image.width)
   let crops = @vision.sideways_probe_crops(
-    self.detect(page, bounds, @vision.sideways_probe_detector_limit, stage),
+    self.detect(image, bounds, @vision.sideways_probe_detector_limit, stage, rotation=Clockwise),
   )
   guard crops.length() >= 3 else { return (Unrotated, 0.0) }
-  let (clockwise, clockwise_lines) = self.probe_sideways(page, crops)
-  let opposite = @vision.PageRotation::apply(HalfTurn, page)
+  let (clockwise, clockwise_lines) = self.probe_sideways(image, crops, Clockwise)
   let (counterclockwise, counterclockwise_lines) = self.probe_sideways(
-    opposite, @vision.opposite_sideways_probe_crops(page, crops),
+    image, @vision.opposite_sideways_probe_crops(image, crops, frame=Clockwise), Counterclockwise,
   )
   stage("sideways direction probe")
   let hint = @vision.sideways_probe_rotation(
@@ -373,11 +371,12 @@ fn Engine::probe_sideways(
   self : Engine,
   page : @image.ImageData,
   crops : Array[@vision.TextCrop],
+  rotation : @vision.PageRotation,
 ) -> (Double, Int32) raise {
   let mut score = 0.0
   let mut lines = 0
   for crop in crops {
-    let (text, confidence, _) = self.read_region(page, crop, probe=true)
+    let (text, confidence, _) = self.read_region(page, crop, probe=true, rotation~)
     if @vision.keep_recovered_region(text, confidence) {
       score += @vision.recovery_evidence(text, confidence)
       lines += 1
@@ -590,9 +589,10 @@ fn Engine::detect(
   area : @ocr.Box,
   detector_limit : Int32,
   stage : (String) -> Unit,
+  rotation~ : @vision.PageRotation = Unrotated,
 ) -> Array[@vision.TextCrop] raise {
   let (width, height, probabilities) = self.detect_map(
-    image, area, detector_limit, stage,
+    image, area, detector_limit, stage, rotation~,
   )
   @vision.text_crops_view(
     probabilities[:],
@@ -610,12 +610,14 @@ fn Engine::detect_map(
   area : @ocr.Box,
   detector_limit : Int32,
   stage : (String) -> Unit,
+  rotation~ : @vision.PageRotation = Unrotated,
 ) -> (Int32, Int32, Array[Float]) raise {
   let input = @vision.detector_input(
     image,
     area,
     detector_limit,
     self.centered_detector,
+    rotation~,
   )
   stage("detector input")
   let (shape, probabilities) = infer(
@@ -675,6 +677,7 @@ fn Engine::read_region(
   crop : @vision.TextCrop,
   locate_words~ : Bool = false,
   probe~ : Bool = false,
+  rotation~ : @vision.PageRotation = Unrotated,
 ) -> (String, Float, Array[@vision.LocatedWord]?) raise {
   let width_limit = if probe {
     self.recognizer_limit.min(@vision.sideways_probe_recognizer_limit)
@@ -685,6 +688,7 @@ fn Engine::read_region(
     image,
     crop,
     width_limit~,
+    rotation~,
   )
   let (shape, probabilities) = infer(
     self.runtime,

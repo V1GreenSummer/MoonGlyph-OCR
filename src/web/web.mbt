@@ -440,6 +440,23 @@ pub fn opposite_sideways_probe_crops(
 }
 
 ///|
+#export_name("oppositeRotatedProbeCrops")
+pub fn opposite_rotated_probe_crops(
+  page : @image.ImageData,
+  crops : FixedArray[@vision.TextCrop],
+) -> FixedArray[@vision.TextCrop] {
+  let sample = Array::makei(crops.length(), index => crops[index])
+  let mapped = @vision.opposite_sideways_probe_crops(page, sample, frame=Clockwise)
+  FixedArray::makei(mapped.length(), index => mapped[index])
+}
+
+///|
+#export_name("clockwisePageBounds")
+pub fn clockwise_page_bounds(page : @image.ImageData) -> @ocr.Box {
+  @ocr.Box::new(0, 0, page.height, page.width)
+}
+
+///|
 #export_name("sidewaysProbeRotation")
 pub fn sideways_probe_rotation(a : Double, a_lines : Int32, b : Double, b_lines : Int32) -> Int32 {
   @vision.sideways_probe_rotation(a, a_lines, b, b_lines).degrees()
@@ -528,6 +545,17 @@ pub fn detector_input(
   centered : Bool,
 ) -> JsInput {
   @vision.build_detector_input(page, area, limit, centered, allocate_input)
+}
+
+///|
+#export_name("clockwiseDetectorInput")
+pub fn clockwise_detector_input(
+  page : @image.ImageData,
+  area : @ocr.Box,
+  limit : Int32,
+  centered : Bool,
+) -> JsInput {
+  @vision.build_detector_input(page, area, limit, centered, allocate_input, rotation=Clockwise)
 }
 
 ///|
@@ -674,6 +702,18 @@ pub fn recognizer_input_with_limit(
   width_limit : Int32,
 ) -> JsInput {
   @vision.build_recognizer_input(page, crop, allocate_input, width_limit~)
+}
+
+///|
+#export_name("rotatedRecognizerInput")
+pub fn rotated_recognizer_input(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+  width_limit : Int32,
+  degrees : Int32,
+) -> JsInput {
+  let rotation = @vision.PageRotation::from_degrees(degrees).unwrap_or(Unrotated)
+  @vision.build_recognizer_input(page, crop, allocate_input, width_limit~, rotation~)
 }
 
 ///|

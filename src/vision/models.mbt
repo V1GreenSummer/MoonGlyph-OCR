@@ -12,19 +12,21 @@ pub fn detector_input(
   area : @ocr.Box,
   limit : Int32,
   centered : Bool,
+  rotation~ : PageRotation = Unrotated,
 ) -> ModelInput {
-  build_detector_input(image, area, limit, centered, allocate_model_input)
+  build_detector_input(image, area, limit, centered, allocate_model_input, rotation~)
 }
 
 ///|
-/// Fill a caller-provided planar buffer. The allocator receives width and
-/// height and returns storage for three channels plus the result handle.
+/// Fill a caller-provided planar buffer. The area uses the rotated page's
+/// coordinates. The allocator provides storage for three channels.
 pub fn[T] build_detector_input(
   image : @image.ImageData,
   area : @ocr.Box,
   limit : Int32,
   centered : Bool,
   allocate : (Int32, Int32) -> (T, MutArrayView[Float]),
+  rotation~ : PageRotation = Unrotated,
 ) -> T {
   let source_width = area.right - area.left
   let source_height = area.bottom - area.top
@@ -45,6 +47,7 @@ pub fn[T] build_detector_input(
     width,
     !centered,
     buffer,
+    rotation~,
   )
   input
 }
@@ -58,23 +61,25 @@ pub fn recognizer_input(
   image : @image.ImageData,
   crop : TextCrop,
   width_limit~ : Int32 = default_recognizer_limit,
+  rotation~ : PageRotation = Unrotated,
 ) -> ModelInput {
-  build_recognizer_input(image, crop, allocate_model_input, width_limit~)
+  build_recognizer_input(image, crop, allocate_model_input, width_limit~, rotation~)
 }
 
 ///|
-/// Fill a caller-provided planar buffer with the deskewed recognizer input.
+/// Fill a caller-provided planar buffer from a crop in rotated page coordinates.
 pub fn[T] build_recognizer_input(
   image : @image.ImageData,
   crop : TextCrop,
   allocate : (Int32, Int32) -> (T, MutArrayView[Float]),
   width_limit~ : Int32 = default_recognizer_limit,
+  rotation~ : PageRotation = Unrotated,
 ) -> T {
   let height = 48
   let width = recognizer_width(crop, width_limit)
   let padded_width = recognizer_padded_width(width)
   let (input, buffer) = allocate(padded_width, height)
-  sample_bgr_into(image, crop, width, height, padded_width, false, buffer)
+  sample_bgr_into(image, crop, width, height, padded_width, false, buffer, rotation~)
   input
 }
 

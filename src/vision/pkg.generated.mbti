@@ -14,11 +14,11 @@ pub fn allow_jpeg_retry(Bytes) -> Bool raise DecodeLimitError
 
 pub fn annotated_png(@image.ImageData, Array[@moonglyph-ocr.Box]) -> Bytes raise @image.EncodeError
 
-pub fn[T] build_detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float])) -> T
+pub fn[T] build_detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float]), rotation? : PageRotation) -> T
 
 pub fn[T] build_orientation_input(@image.ImageData, Int32, Bool, (Int32, Int32) -> (T, MutArrayView[Float])) -> T
 
-pub fn[T] build_recognizer_input(@image.ImageData, TextCrop, (Int32, Int32) -> (T, MutArrayView[Float]), width_limit? : Int32) -> T
+pub fn[T] build_recognizer_input(@image.ImageData, TextCrop, (Int32, Int32) -> (T, MutArrayView[Float]), width_limit? : Int32, rotation? : PageRotation) -> T
 
 pub fn check_encoded_image_size(Int32) -> Unit raise DecodeLimitError
 
@@ -48,7 +48,7 @@ pub fn detection_strips(Int32, Int32, Int32) -> Array[DetectionTile]
 
 pub fn detection_tiles(Int32, Int32, Int32) -> Array[DetectionTile]
 
-pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool) -> ModelInput
+pub fn detector_input(@image.ImageData, @moonglyph-ocr.Box, Int32, Bool, rotation? : PageRotation) -> ModelInput
 
 pub fn empty_detection_retry(Int32, Int32, Int32, Int32) -> (Int32, Int32)?
 
@@ -68,7 +68,7 @@ pub fn merge_tile_crops(Array[TextCrop], DetectionTile, Array[TextCrop]) -> Unit
 
 pub fn needs_sideways_retry(Double) -> Bool
 
-pub fn opposite_sideways_probe_crops(@image.ImageData, Array[TextCrop]) -> Array[TextCrop]
+pub fn opposite_sideways_probe_crops(@image.ImageData, Array[TextCrop], frame? : PageRotation) -> Array[TextCrop]
 
 pub fn orientation_correction(ArrayView[Float]) -> PageRotation?
 
@@ -82,7 +82,7 @@ pub fn reading_order(Array[@moonglyph-ocr.Box]) -> Array[@moonglyph-ocr.Box]
 
 pub fn[T] reading_order_by(Array[T], (T) -> @moonglyph-ocr.Box, anchor_count? : Int32) -> Array[T]
 
-pub fn recognizer_input(@image.ImageData, TextCrop, width_limit? : Int32) -> ModelInput
+pub fn recognizer_input(@image.ImageData, TextCrop, width_limit? : Int32, rotation? : PageRotation) -> ModelInput
 
 pub fn recovery_evidence(String, Float) -> Double
 
@@ -193,6 +193,7 @@ pub(all) enum PageRotation {
 pub fn PageRotation::apply(Self, @image.ImageData) -> @image.ImageData
 pub fn PageRotation::degrees(Self) -> Int32
 pub fn PageRotation::from_degrees(Int32) -> Self?
+pub fn PageRotation::oriented_size(Self, @image.ImageData) -> (Int32, Int32)
 pub fn PageRotation::source_bounds(Self, @image.ImageData, @moonglyph-ocr.Box) -> @moonglyph-ocr.Box
 
 #derive(@json.ToJson)

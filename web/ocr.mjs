@@ -320,8 +320,10 @@ export async function createOcr({
     return 0;
   }
 
-  function detectMap(page, area, limit, useMap) {
-    const input = core.detectorInput(page, area, limit, centeredDetector);
+  function detectMap(page, area, limit, useMap, clockwise = false) {
+    const input = clockwise
+      ? core.clockwiseDetectorInput(page, area, limit, centeredDetector)
+      : core.detectorInput(page, area, limit, centeredDetector);
     return runModel(runtime, det, input, ([batch, channels, height, width, ...extra], data) => {
       if (batch !== 1 || channels !== 1 || extra.length ||
           !Number.isInteger(width) || !Number.isInteger(height) ||
@@ -333,8 +335,9 @@ export async function createOcr({
     });
   }
 
-  function detect(page, area, limit) {
-    return detectMap(page, area, limit, (width, height, data) => core.detectorCrops(area, width, height, data));
+  function detect(page, area, limit, clockwise = false) {
+    return detectMap(page, area, limit,
+      (width, height, data) => core.detectorCrops(area, width, height, data), clockwise);
   }
 
   async function detectPage(page, limit, stripSize) {
@@ -354,9 +357,11 @@ export async function createOcr({
 
   const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
 
-  async function readCrop(page, crop, tableRequest, splitFields = false, probe = false) {
-    const limit = probe ? Math.min(recognizerLimit, core.sidewaysProbeRecognizerLimit()) : recognizerLimit;
-    const input = core.recognizerInputWithLimit(page, crop, limit);
+  async function readCrop(page, crop, tableRequest, splitFields = false, probeAngle = 0) {
+    const probe = probeAngle !== 0;
+    const input = probe
+      ? core.rotatedRecognizerInput(page, crop, Math.min(recognizerLimit, core.sidewaysProbeRecognizerLimit()), probeAngle)
+      : core.recognizerInputWithLimit(page, crop, recognizerLimit);
     const region = await runModel(runtime, rec, input,
       ([batch, time, classes, ...extra], data) => {
         if (batch !== 1 || extra.length || !Number.isInteger(time) ||
@@ -454,11 +459,11 @@ export async function createOcr({
       score + core.recoveryEvidence(region.text, region.confidence), 0);
   }
 
-  async function scoreSidewaysProbe(page, crops) {
+  async function scoreSidewaysProbe(page, crops, angle) {
     let score = 0;
     let lines = 0;
     for (const crop of crops) {
-      const region = await readCrop(page, crop, false, false, true);
+      const region = await readCrop(page, crop, false, false, angle);
       if (region && core.keepRecoveredRegion(region.text, region.confidence)) {
         score += core.recoveryEvidence(region.text, region.confidence);
         lines++;
@@ -468,13 +473,12 @@ export async function createOcr({
   }
 
   async function probeSideways(source) {
-    const page = core.rotatePage(source, 90);
     const sample = core.sidewaysProbeCrops(
-      await detect(page, core.pageBounds(page), core.sidewaysProbeDetectorLimit()));
+      await detect(source, core.clockwisePageBounds(source), core.sidewaysProbeDetectorLimit(), true));
     if (sample.length < 3) return [0, 0];
-    const clockwise = await scoreSidewaysProbe(page, sample);
+    const clockwise = await scoreSidewaysProbe(source, sample, 90);
     const counterclockwise = await scoreSidewaysProbe(
-      core.rotatePage(page, 180), core.oppositeSidewaysProbeCrops(page, sample));
+      source, core.oppositeRotatedProbeCrops(source, sample), 270);
     return [
       core.sidewaysProbeRotation(...clockwise, ...counterclockwise),
       Math.max(clockwise[0], counterclockwise[0]),

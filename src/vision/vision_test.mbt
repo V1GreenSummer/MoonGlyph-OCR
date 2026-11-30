@@ -712,3 +712,41 @@ test "form layout aligns rows across a tilted page" {
     [0, 1, 2, 3],
   )
 }
+
+///|
+test "rotation samples detector and recognizer tensors from the source pixels" {
+  let image : @image.ImageData = {
+    width: 61,
+    height: 39,
+    data: Bytes::from_array(
+      FixedArray::makei(61 * 39 * 4, i => ((i * 71 + i / 61) % 256).to_byte()),
+    ),
+  }
+  let rotations : Array[@vision.PageRotation] = [Unrotated, Clockwise, HalfTurn, Counterclockwise]
+  for rotation in rotations {
+    let actual_page = rotation.apply(image)
+    let (width, height) = rotation.oriented_size(image)
+    assert_eq((width, height), (actual_page.width, actual_page.height))
+    let area = @ocr.Box::new(3, 2, width - 4, height - 3)
+    let detector = @vision.detector_input(actual_page, area, 48, false)
+    let sampled = @vision.detector_input(image, area, 48, false, rotation~)
+    assert_eq((sampled.width, sampled.height), (detector.width, detector.height))
+    assert_eq(sampled.values, detector.values)
+
+    let map = Array::make(width * height, 0.0F)
+    for x in 4..<(width - 4) {
+      for y in (5 + x / 4)..<(10 + x / 4) {
+        map[y * width + x] = 0.96F
+      }
+    }
+    let crops = @vision.text_crops(
+      map, width~, height~, image_width=width, image_height=height,
+    )
+    assert_eq(crops.length(), 1)
+    assert_true(crops[0].baseline_slope() > 0.0F)
+    let recognizer = @vision.recognizer_input(actual_page, crops[0])
+    let sampled = @vision.recognizer_input(image, crops[0], rotation~)
+    assert_eq((sampled.width, sampled.height), (recognizer.width, recognizer.height))
+    assert_eq(sampled.values, recognizer.values)
+  }
+}
