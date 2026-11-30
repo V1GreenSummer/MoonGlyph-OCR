@@ -232,6 +232,26 @@ python3 benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
 
 Small 的整行完全正确数从第一组的 56 行提升至 60 行，第二组从 33 行提升至 37 行，每组 128 行。
 
+### 已裁单行的空结果恢复
+
+对已裁好的单行图像，`--preset line --recover-empty` 会在检测重试后仍无输出时，直接用同一识别器读整行。结果必须通过既有的置信度和最短内容检查。浏览器 JavaScript 对应 `preset: "line", recoverEmpty: true`，MoonBit SDK 对应 `preset=Line, recover_empty=true`。开启词框时，回退结果仍使用原图像素坐标。
+
+使用 PP-OCRv6 Small 复测第二组 128 行 CASIA 样本。加上整行回退后，空输出从 1 行降到 0 行，字符编辑数从 231 降到 229，整行完全正确从 37 行增到 38 行。把同样的 128 张图与白底按 22:78 混合后，空输出从 1 行降到 0 行，字符编辑数从 252 降到 250。32 张纯白、带单线、边框或稀疏噪点的控制图均为空。48 张 IAM 对照行的输出一致。Linux 和 Chromium 对照了恢复行、褪色版及控制图，回退文字和词框坐标一致。
+
+复跑真实行图时使用上一节的评测脚本并追加 `--preset line --recover-empty`。对照第二组 CASIA 样本时同时传入 `--casia-confirmation`。
+
+### Medium 识别器对照
+
+Linux 用同一 Tiny 检测器和默认单行预设，更换识别权重。Medium 使用 RapidOCR v3.10.0 提供的带字表 ONNX 文件，大小约 73.1 MiB。可作为自选模型通过 `--recognizer-model` 或浏览器的 `recognizer_url` 加载。浏览器在 Chromium 的 36 张抽样行上验证了加载、推理和词框输出。 [带字表权重](https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx) · [PaddlePaddle 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx)
+
+| 字符错误率 | Small | Medium |
+| --- | ---: | ---: |
+| CASIA 第一组，128 行 | 4.46% | 2.80% |
+| CASIA 第二组，128 行 | 7.48% | 5.60% |
+| IAM，48 行 | 11.54% | 27.40% |
+
+复跑可给 `handwriting_models.py` 传入 `--preset line --medium-recognizer PP-OCRv6_rec_medium.onnx`。本次对照使用的 Medium 权重 SHA-256 为 `eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b`。
+
 ## 表格图片
 
 从 PubTabNet 派生评测集的固定归档顺序中各取前 6 张简单和复杂表格。样本共标注 717 个单元格，其中 6 张有合并单元格。按参考 HTML 中的单元格顺序拼接原文。除了字符错误率，也统计忽略顺序后匹配的词数占参考词数的比例。这个比例看的是文字保留程度，字符错误率还会受到行列读取顺序的影响。 [PubTabNet](https://github.com/ibm-aur-nlp/PubTabNet) · [表格样本固定修订](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)

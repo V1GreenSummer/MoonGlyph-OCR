@@ -104,6 +104,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--dataset", choices=DATASETS, default="iam")
     parser.add_argument("--preset", choices=("document", "line"), default="document")
+    parser.add_argument("--recover-empty", action="store_true")
+    parser.add_argument("--medium-recognizer", type=Path, help="optional ONNX model with embedded alphabet")
     parser.add_argument("--test-parquet", type=Path, help="fixed CASIA test.parquet")
     parser.add_argument("--casia-confirmation", action="store_true",
                         help="use a disjoint set of Chinese rows within the same test split")
@@ -133,6 +135,8 @@ def main():
     manifest.write_text(json.dumps([case["image"] for case in cases]), encoding="utf-8")
 
     models = {"tiny": args.tiny_recognizer, "small": args.small_recognizer}
+    if args.medium_recognizer:
+        models["medium"] = args.medium_recognizer
     environment = {**os.environ, "MOONBIT_OCR_DETECTOR_CENTERED": "1"}
     elapsed = {name: [] for name in models}
     quality = {}
@@ -141,6 +145,8 @@ def main():
         for name in order:
             command = [args.ocr_binary.resolve(), "--model", args.runtime, args.detector, models[name],
                        "--preset", args.preset, "--batch", manifest]
+            if args.recover_empty:
+                command.append("--recover-empty")
             start = perf_counter()
             result = subprocess.run(command, check=True, env=environment, text=True, capture_output=True)
             elapsed[name].append(perf_counter() - start)
@@ -161,7 +167,8 @@ def main():
         )
         quality["tesseract"] = evaluate(cases, rows, normalize_text)
     report = {"dataset": dataset, "revision": revision, "offsets": offsets,
-              "preset": args.preset, "lines": len(cases), "models": quality}
+              "preset": args.preset, "recover_empty": args.recover_empty,
+              "lines": len(cases), "models": quality}
     if widest:
         report["widest_region_only"] = widest
     print(json.dumps(report, indent=2))
