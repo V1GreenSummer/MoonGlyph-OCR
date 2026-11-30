@@ -23,6 +23,25 @@ node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \
   /path/to/previous-browser-example /path/to/current-browser-example sample.pdf 3
 ```
 
+### 大图方向重试的内存
+
+v0.27.0 的方向试读直接从原图采样。检测和试读仍使用旋转坐标，浏览器组件省去了两份仅供试读的全尺寸像素副本。正式识别按选择的方向处理页面，行框和词框继续使用原图像素坐标。
+
+在桌面 Chromium 156.0.8078.4 的 Pixel 7 模拟视口下，用相同的 PP-OCRv6 Tiny 模型对比 v0.26.0 和 v0.27.0。使用一张 3120 × 3900 像素的横置 PNG，每版各交替跑三轮，每轮使用新浏览器。模型加载完成后记录基线，再每约 100 毫秒采集 Chromium 各进程的 PSS。识别计时包含本地读取、解码和推理。
+
+| 三轮中位数 | v0.26.0 | v0.27.0 |
+| --- | ---: | ---: |
+| 全浏览器峰值 PSS | 723.6 MiB | 615.4 MiB |
+| 从模型加载后的基线到峰值 | 272.9 MiB | 166.1 MiB |
+| 识别耗时 | 4.75 s | 4.60 s |
+
+六轮的文字、行框、词框和置信度完全一致。复跑时，将 `tools/check_release.sh` 生成的 `recovery-sideways-large.png` 用 Lanczos 缩放到 3120 × 3900 像素。脚本输出每轮内存和耗时，并校验两版的完整识别结果。
+
+```sh
+MOONBIT_OCR_TEST_DEVICE='Pixel 7' node benchmarks/web_image_memory.mjs \
+  /path/to/node_modules /path/to/chromium /path/to/v0.26/web /path/to/v0.27/web large.png 3
+```
+
 ### 物理设备复测
 
 将 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取，导出的 JSON 只含设备、构建、页数、预览大小和时间等指标。
