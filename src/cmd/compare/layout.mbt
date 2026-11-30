@@ -3,6 +3,8 @@ priv struct LayoutTotals {
   mut references : Int64
   mut predictions : Int64
   mut matches : Int64
+  mut pages_with_references : Int32
+  mut unmatched_pages : Int32
   mut ordered_pairs : Int64
   mut matched_pairs : Int64
 }
@@ -13,6 +15,8 @@ fn LayoutTotals::new() -> Self {
     references: 0L,
     predictions: 0L,
     matches: 0L,
+    pages_with_references: 0,
+    unmatched_pages: 0,
     ordered_pairs: 0L,
     matched_pairs: 0L,
   }
@@ -23,6 +27,12 @@ fn LayoutTotals::add(self : Self, score : @metrics.LayoutScore) -> Unit {
   self.references += score.references.to_int64()
   self.predictions += score.predictions.to_int64()
   self.matches += score.matches.to_int64()
+  if score.references > 0 {
+    self.pages_with_references += 1
+    if score.matches == 0 {
+      self.unmatched_pages += 1
+    }
+  }
   self.ordered_pairs += score.ordered_pairs
   self.matched_pairs += score.matched_pairs
 }
@@ -33,6 +43,8 @@ fn LayoutTotals::as_json(self : Self) -> Json {
     "references": ToJson::to_json(self.references.to_double()),
     "predictions": ToJson::to_json(self.predictions.to_double()),
     "matches": ToJson::to_json(self.matches.to_double()),
+    "pages_with_references": ToJson::to_json(self.pages_with_references),
+    "unmatched_pages": ToJson::to_json(self.unmatched_pages),
     "ordered_pairs": ToJson::to_json(self.ordered_pairs.to_double()),
     "matched_pairs": ToJson::to_json(self.matched_pairs.to_double()),
   }
@@ -254,6 +266,22 @@ async fn compare_layout(
 }
 
 ///|
+fn load_layout_log(path : String) -> Array[(String, Array[Json])] raise {
+  let rows = []
+  for line in @fs.read_file_to_string(path).split("\n") {
+    let line = line.trim()
+    if line == "" {
+      continue
+    }
+    guard @json.parse(line) is { "image": String(image), "regions": Array(regions), .. } else {
+      raise BadArguments("layout log needs image and regions for each record in \{path}")
+    }
+    rows.push((image, regions))
+  }
+  rows
+}
+
+///|
 fn compare_resident_layout(
   manifest : String,
   moon_log : String,
@@ -261,8 +289,8 @@ fn compare_resident_layout(
   exact_text~ : Bool = false,
 ) -> Unit raise {
   let cases = load_layout_cases(manifest)
-  let moon = load_resident_log(moon_log)
-  let ocrs = load_resident_log(ocrs_log)
+  let moon = load_layout_log(moon_log)
+  let ocrs = load_layout_log(ocrs_log)
   guard moon.length() == cases.length() && ocrs.length() == cases.length() else {
     raise BadArguments("resident layout logs must cover all manifest cases")
   }
@@ -270,14 +298,10 @@ fn compare_resident_layout(
   let exact = LayoutComparison::new()
   for index, sample in cases {
     let (image, references) = sample
-    guard moon[index].image == image && ocrs[index].image == image else {
-      raise BadArguments("resident layout case mismatch for \{image}")
-    }
-    guard moon[index].regions is Some(moon_regions) &&
-      ocrs[index].regions is Some(ocrs_regions) else {
-      raise BadArguments(
-        "missing resident layout regions for \{image}; set OCR_BENCH_LAYOUT=1",
-      )
+    let (moon_image, moon_regions) = moon[index]
+    let (ocrs_image, ocrs_regions) = ocrs[index]
+    guard moon_image == image && ocrs_image == image else {
+      raise BadArguments("layout log case mismatch for \{image}")
     }
     let reference_boxes = references.map(vertex_bounds)
     let moon_bounds = moon_boxes(moon_regions)
