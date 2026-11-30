@@ -16,7 +16,7 @@
 
 另将真实英文文档和中文表单各四页封装为八页扫描 PDF，交替各测两次，逐页文字仍一致。首次页结果从 5.20 秒变为 4.40 秒，整份从 29.50 秒变为 24.25 秒。最长主线程任务从 5.65 秒降至未观察到 ≥50 ms 的任务；Chromium 峰值 PSS 从 640 MiB 增至 710 MiB。该统计包含浏览器基础进程、PDF.js 和 OCR Worker。
 
-发行包的两页 PDF 工作流还通过了 Chromium 的 Pixel 7 视口和 WebKit 的 iPhone 13 视口测试。测试检查页面无横向溢出、词框可见、识别中取消以及取消后重新提交。这里的设备配置由 Playwright 在 Linux 桌面上模拟。
+发行包的两页 PDF 工作流还通过了 Chromium 的 Pixel 7 视口和 WebKit 的 iPhone 13 视口测试。测试检查页面无横向溢出、词框可见、识别中取消以及取消后重新提交。这里的设备配置由 Playwright 在 Linux 桌面上模拟。独立 MoonBit SDK 示例也通过了这两个视口的复制文字、逐页高亮和取消后复用测试。
 
 ```sh
 node benchmarks/web_pdf_latency.mjs /path/to/node_modules /path/to/chromium \

@@ -144,6 +144,8 @@ MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_PREVIEW_LONG_EDGE=960 \
   "$BASELINE_SITE" "$CANDIDATE_SITE" .assets/pdf-real/scans.pdf 2 document 2400
 ```
 
+MoonBit SDK 可在 `recognize_pdf` 中传入 `on_page_preview=(page, image, total) => ...`。`image` 是网页端的 PNG Blob，`preview_long_edge` 默认 960 像素。用 `page.width`、`page.height` 将文字框换算为百分比，就可以在缩小后的预览图上定位文字。 [独立应用实现](../examples/browser-client)
+
 ### 逐页处理 PDF
 
 使用 JavaScript 时，给 `recognizePdf` 传入 `collectPages: false` 和 `onPage`。MoonBit 对应 `collect_pages=false` 和 `on_page`。回调收到相同的页码、文字和坐标，结束时返回空数组。JavaScript 会等待异步回调完成再处理下一页，调用方可以逐页写入文件、保存到数据库或更新网页。浏览器演示也以这一模式处理 PDF。

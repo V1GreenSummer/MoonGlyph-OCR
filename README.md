@@ -75,7 +75,14 @@ async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.R
 
 在应用启动或首次识别时调用 `@browser.Engine::open("/ocr/browser.mjs", preset=Document, words=true)`。处理扫描表单或票据时可选 `preset=Form`。传入 PDF 时调用 `engine.recognize_pdf`，并传入 `pdf_module_url` 和 `pdf_worker_url`，即可获得 `Array[@browser.PdfPage]`。 [独立 MoonBit 网页示例](examples/browser-client)
 
-通过 `first_page`、`last_page` 选择页码范围，`on_page` 接收单页结果和页数。页面结果由应用逐页处理时，可以同时设置 `collect_pages=false`，让 OCR 引擎在回调完成后丢弃该页的结果引用。需要让用户取消时，创建 `@browser.PdfCancellation::new()`，传给 `cancellation`，并在按钮事件中调用 `abort()`。
+通过 `first_page`、`last_page` 选择页码范围。`on_page` 接收单页结果和页数，`on_page_preview` 还会收到同一页的 PNG 预览。应用可以设置 `collect_pages=false` 并通过回调逐页处理。需要让用户取消时，创建 `@browser.PdfCancellation::new()`，传给 `cancellation`，并在按钮事件中调用 `abort()`。
+
+独立示例通过 MoonBit SDK 读取本地图片和扫描 PDF，支持拖入文件、复制文字和在原图上标出词框。解压浏览器发行包后，在仓库根目录构建示例，打开 `http://127.0.0.1:8000/`。
+
+```sh
+sh tools/build_browser_example.sh /path/to/extracted-moonglyph-web .assets/browser-client
+python3 -m http.server 8000 --bind 127.0.0.1 --directory .assets/browser-client
+```
 
 要从中文票据中读取编号，再导入 `V1GreenSummer/moonglyph-ocr/invoice`，将识别后的行直接传给字段提取函数。处理 PDF 时传入对应页的 `page.regions`。编号以字符串返回，保留前导零。 [字段和评测](benchmarks/DOCUMENTS.md#中文票据字段)
 
