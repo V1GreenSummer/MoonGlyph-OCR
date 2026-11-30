@@ -123,6 +123,23 @@ python benchmarks/paddle_browser_scores.py .assets/paddle-browser/results.json -
 
 `cases.json` 由发行评测的英文确认集和 XFUND 中文清单合并。每条记录需有 `image`、`reference` 和 `language`，按英文 12 页、中文 25 页排列。`--fields` 还使用 XFUND 清单中的 `labels`。固定权重见 [MoonGlyph OCR 权重清单](../licenses/models.txt) 和 [Paddle 官方归档地址](stage_paddle_browser.sh)。
 
+### 拆开粘在同一行的表单字段
+
+`form` 预设用已识别词框之间的间隙拆开粘连字段。在较宽的行框内，间隙至少为整行高度且不小于 12 像素时才拆分，前提是这些词能完整还原原行文字。每组词有自己的边界框，调用方可以直接按框定位字段。命令行和网页组件使用同一套规则，应用可以照常选择是否额外输出词框。
+
+用 XFUND 奇数索引的 25 页确定规则，再在偶数索引的 25 页确认。两组使用同一检测器和 Tiny 识别器，沿用前述字段计分方法。
+
+| Chromium 字段指标 | v0.18.0 | 拆分后 |
+| --- | ---: | ---: |
+| 开发组，文字完全正确 | 610 / 834 | 621 / 834 |
+| 确认组，文字完全正确 | 491 / 898 | 519 / 898 |
+| 确认组，位置交并比 ≥ 0.5 | 723 / 898 | 757 / 898 |
+| 确认组，文字完全正确且位置交并比 ≥ 0.5 | 486 / 898 | 511 / 898 |
+
+确认组整页字符错误率均为 37.26%。作为同一确认组的外部对照，PaddleOCR.js 0.4.2 完全读对 505 个字段，文字与位置同时正确 479 个。Linux 确认组的完全匹配从 460 个增至 488 个，文字与位置同时匹配从 455 个增至 480 个。两版 Linux 都在同一张渐进 JPEG 上解码失败，评分包含了该页。
+
+复跑时在固定的 XFUND 清单上分别使用两个构建，传入 `MOONBIT_OCR_WEB_MOONGLYPH_PRESET=form`，再用 `paddle_browser_scores.py --fields` 汇总两个构建的 MoonGlyph 结果。
+
 ## 票据金额
 
 在 CORD v2 官方 test split 的 100 张整张票据上运行 Linux CLI。取总额、小计、税额、现金、找零和信用卡金额，每个参考字段以标注的末尾数字词为准。测试从整页 OCR 结果选择中心落在参考区域内的词框，按横坐标拼接。数字、标点和符号都参与完全匹配。该结果衡量已知位置的字段转录与定位。 [CORD 数据集](https://github.com/clovaai/cord)

@@ -18,7 +18,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 
 - `--json` 输出每行的文字、像素坐标和置信度。`--words` 额外返回词框。行框和词框使用左闭右开、上闭下开的像素坐标。
 - 批处理按输入顺序输出 JSON Lines，每条记录包含路径以及 `regions`、`pages` 或 `error`。
-- 发行包默认使用 `document` 预设，适合多栏文档。扫描表单和票据可用 `--preset form`，按行读取并排字段。`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。 [中文表单实测](benchmarks/RELEASE.md#中文表单阅读顺序)
+- 发行包默认使用 `document` 预设，适合多栏文档。扫描表单和票据可用 `--preset form`，按行读取并排字段，并分开间距明显的词组。`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。 [中文表单实测](benchmarks/RELEASE.md#中文表单阅读顺序)
 - `--recover-empty` 在首轮没有得到文字时再尝试一次检测。 [空结果重试实测](benchmarks/RELEASE.md#空结果重试)
 - 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。 [多语种模型](benchmarks/RELEASE.md#真实中日韩文档)
 
