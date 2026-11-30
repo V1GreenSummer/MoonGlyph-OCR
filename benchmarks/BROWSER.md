@@ -42,6 +42,18 @@ MOONBIT_OCR_TEST_DEVICE='Pixel 7' node benchmarks/web_image_memory.mjs \
   /path/to/node_modules /path/to/chromium /path/to/v0.26/web /path/to/v0.27/web large.png 3
 ```
 
+v0.28.0 把原图采样扩展到了正式旋转识别。分条与分块的检测范围、行识别输入及词框笔画定位都使用当前方向的坐标，返回时统一映回原图。自动方向恢复、手动旋转和已裁单行的重试使用同样的采样路径。
+
+用相同的 3120 × 3900 PNG、同一桌面 Chromium 和相同 Pixel 7 模拟视口，再交替跑三轮。
+
+| 三轮中位数 | v0.27.0 | v0.28.0 |
+| --- | ---: | ---: |
+| 全浏览器峰值 PSS | 623.7 MiB | 557.5 MiB |
+| 从模型加载后的基线到峰值 | 172.1 MiB | 108.5 MiB |
+| 识别耗时 | 4.63 s | 4.25 s |
+
+逐轮比较完整文字、行框、词框和置信度，输出一致。复跑使用同一个脚本并传入本次比较的两个版本。
+
 ### 物理设备复测
 
 将 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取，导出的 JSON 只含设备、构建、页数、预览大小和时间等指标。
