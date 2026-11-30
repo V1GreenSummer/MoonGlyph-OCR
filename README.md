@@ -65,7 +65,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.16.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.16.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.17.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.17.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
