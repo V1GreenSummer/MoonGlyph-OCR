@@ -80,6 +80,7 @@ async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.R
 独立示例通过 MoonBit SDK 读取本地图片和扫描 PDF，支持拖入文件、复制文字和在原图上标出词框。解压浏览器发行包后，在仓库根目录构建示例，打开 `http://127.0.0.1:8000/`。
 
 ```sh
+mkdir -p .assets
 sh tools/build_browser_example.sh /path/to/extracted-moonglyph-web .assets/browser-client
 python3 -m http.server 8000 --bind 127.0.0.1 --directory .assets/browser-client
 ```
