@@ -213,9 +213,8 @@ export async function createOcr({
     for (const { bounds, confidence, crop } of await detectTables(source)) {
       const { left, top, right, bottom } = crop;
       const page = core.cropTableRegion(source, left, top, right, bottom);
-      const words = await recognizePageWithRetry(page, true);
       try {
-        results.push({ bounds, confidence, table: await tableLayout(page, words, [left, top]), error: null });
+        results.push({ bounds, confidence, table: await recognizeTablePage(page, [left, top]), error: null });
       } catch (error) {
         if (error.name !== "TableDecodeError") throw error;
         results.push({ bounds, confidence, table: null, error: error.message });
@@ -224,7 +223,7 @@ export async function createOcr({
     return results;
   }
 
-  async function tableLayout(page, regions, [left, top] = [0, 0]) {
+  async function recognizeTablePage(page, [left, top] = [0, 0]) {
     let layout;
     try {
       layout = await tableLayoutOnce(page);
@@ -244,9 +243,11 @@ export async function createOcr({
         layout = await tableLayoutOnce(page, tableSequenceLimit);
       }
     }
+    const { page: textPage, scale } = core.prepareTableTextImage(layout, page);
+    const regions = await recognizePageWithRetry(textPage, true);
     const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
     return JSON.parse(core.serializeTable(layout, parts.map(part => part.text),
-      parts.map(({ bounds }) => [bounds.left, bounds.top, bounds.right, bounds.bottom]), left, top));
+      parts.map(({ bounds }) => [bounds.left, bounds.top, bounds.right, bounds.bottom]), left, top, scale));
   }
 
   async function tableLayoutOnce(page, sequenceLimit = legacyTableSequence) {
@@ -423,7 +424,8 @@ export async function createOcr({
       }
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const page = correction === 0 ? source : core.rotatePage(source, correction);
-      const ordered = await recognizePageWithRetry(page, tableRequest);
+      if (tableRequest) return recognizeTablePage(page, coordinates);
+      const ordered = await recognizePageWithRetry(page, false);
       if (correction !== 0) {
         const restore = (region) => {
           const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
@@ -434,7 +436,7 @@ export async function createOcr({
           if (region.words) for (const word of region.words) restore(word);
         }
       }
-      return tableRequest ? tableLayout(page, ordered, coordinates) : ordered;
+      return ordered;
     });
     pending = task.catch(() => {});
     return task;

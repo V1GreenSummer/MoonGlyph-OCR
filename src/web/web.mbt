@@ -156,7 +156,7 @@ pub fn decode_table(
       page, probabilities, coordinates, labels, image_coordinates,
       @vision.legacy_table_sequence_limit,
     ),
-    texts, boxes, left, top,
+    texts, boxes, left, top, 1,
   )
 }
 
@@ -184,6 +184,27 @@ pub fn decode_table_layout(
 }
 
 ///|
+#external
+pub type TableTextImage
+
+///|
+extern "js" fn make_table_text_image(
+  page : @image.ImageData,
+  scale : Int,
+) -> TableTextImage =
+  #| (page, scale) => ({ page, scale })
+
+///|
+#export_name("prepareTableTextImage")
+pub fn prepare_table_text_image(
+  layout : @vision.TableLayout,
+  page : @image.ImageData,
+) -> TableTextImage {
+  let (text_page, scale) = layout.prepare_text_image(page)
+  make_table_text_image(text_page, scale)
+}
+
+///|
 #export_name("serializeTable")
 pub fn serialize_table(
   layout : @vision.TableLayout,
@@ -191,11 +212,13 @@ pub fn serialize_table(
   boxes : FixedArray[FixedArray[Int]],
   left : Int,
   top : Int,
+  scale : Int,
 ) -> String {
   let words = []
   for index, text in texts {
     let rectangle = boxes[index]
-    words.push((text, @ocr.Box::new(rectangle[0], rectangle[1], rectangle[2], rectangle[3])))
+    let bounds = @ocr.Box::new(rectangle[0], rectangle[1], rectangle[2], rectangle[3])
+    words.push((text, @vision.table_text_source_bounds(bounds, scale)))
   }
   layout.with_text(words).translate(left, top).to_json().stringify()
 }

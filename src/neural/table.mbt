@@ -204,15 +204,16 @@ fn Engine::recognize_table_crop(
 ) -> @vision.TableLayout raise {
   let layout = table.recognize_page(image)
   stage("table structure")
-  let regions = self.recognize_source(image, detector_limit, tile_size, stage)
+  let (text_image, scale) = layout.prepare_text_image(image)
+  let regions = self.recognize_source(text_image, detector_limit, tile_size, stage)
   let words = []
   for region in regions {
     if region.words is Some(located) && !located.is_empty() {
       for word in located {
-        words.push((word.text, word.bounds))
+        words.push((word.text, @vision.table_text_source_bounds(word.bounds, scale)))
       }
     } else {
-      words.push((region.text, region.bounds))
+      words.push((region.text, @vision.table_text_source_bounds(region.bounds, scale)))
     }
   }
   layout.with_text(words)

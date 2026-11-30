@@ -18,3 +18,34 @@ test "cubic table input matches OpenCV at replicated edges" {
     }
   }
 }
+
+///|
+test "dense table scales only the text image and maps words to source pixels" {
+  let image : @image.ImageData = {
+    width: 2,
+    height: 1,
+    data: b"\xff\x00\x00\xff\xff\x00\x00\x00",
+  }
+  let cell : TableCell = {
+    row: 0,
+    column: 0,
+    rowspan: 1,
+    colspan: 1,
+    header: false,
+    bounds: None,
+    text: "",
+  }
+  let layout : TableLayout = {
+    rows: 1,
+    columns: 300,
+    cells: Array::make(300, cell),
+  }
+  let (enlarged, scale) = layout.prepare_text_image(image)
+  assert_eq((enlarged.width, enlarged.height, scale), (6, 3, 3))
+  assert_eq(enlarged.data[:4].to_owned(), b"\xff\x00\x00\xff")
+  assert_eq(enlarged.data[20:24].to_owned(), b"\xff\xff\xff\xff")
+  let source = table_text_source_bounds(@ocr.Box::new(1, 2, 5, 3), scale)
+  assert_eq((source.left, source.top, source.right, source.bottom), (0, 0, 2, 1))
+  let (_, ordinary_scale) = { ..layout, cells: [cell] }.prepare_text_image(image)
+  assert_eq(ordinary_scale, 1)
+}

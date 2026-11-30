@@ -102,6 +102,8 @@ pub fn table_sequence_limit(String) -> Int32
 
 pub let table_sequence_limit_error : String
 
+pub fn table_text_source_bounds(@moonglyph-ocr.Box, Int32) -> @moonglyph-ocr.Box
+
 pub fn text_crops(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
 
 pub fn text_crops_view(ArrayView[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[TextCrop]
@@ -200,6 +202,7 @@ pub struct TableLayout {
   columns : Int32
   cells : Array[TableCell]
 }
+pub fn TableLayout::prepare_text_image(Self, @image.ImageData) -> (@image.ImageData, Int32)
 pub fn TableLayout::to_json(Self) -> @json.Json
 pub fn TableLayout::translate(Self, Int32, Int32) -> Self
 pub fn TableLayout::with_text(Self, Array[(String, @moonglyph-ocr.Box)]) -> Self
