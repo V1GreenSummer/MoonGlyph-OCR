@@ -82,6 +82,13 @@ image = Image.new("RGB", (700, 180), "white")
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 54)
 ImageDraw.Draw(image).text((38, 56), "Open text 2026", font=font, fill="black")
 image.save(output / "smoke.png")
+progressive = BytesIO()
+image.save(progressive, format="JPEG", progressive=True)
+encoded = progressive.getvalue()
+last_scan = encoded.rindex(b"\xff\xda")
+header = int.from_bytes(encoded[last_scan + 2:last_scan + 4], "big")
+# Keep the scan header and a single entropy byte, then close the JPEG file.
+(output / "progressive-partial.jpg").write_bytes(encoded[:last_scan + 2 + header + 1] + b"\xff\xd9")
 line_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42)
 line = Image.new("RGB", (345, 58), "white")
 line.save(output / "recovery-blank.png")
@@ -246,6 +253,7 @@ with (output / "oversize.bin").open("wb") as f:
 ]))
 PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
+"$native/moonglyph-ocr" "$output/progressive-partial.jpg" --words | grep -F 'Open text 2026'
 "$native/moonglyph-ocr" "$output/small-print.png" --preset fast --json | grep -Fx '[]'
 "$native/moonglyph-ocr" "$output/small-print.png" --preset fast --recover-empty --json | grep -F 'Recovery check'
 check_line() {

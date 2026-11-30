@@ -60,7 +60,14 @@ pub fn decode_page(encoded : Bytes) -> @image.ImageData raise {
   if header_size is Some((width, height)) {
     check_raster_size(width, height)
   }
-  let image = @image.decode_image_upright(encoded)
+  let image = @image.decode_image_upright(encoded) catch {
+    @image.CorruptData("unexpected end of JPEG data") as error =>
+      match recover_progressive_jpeg(encoded) {
+        Some(image) => image
+        None => raise error
+      }
+    error => raise error
+  }
   check_raster_size(image.width.to_int64(), image.height.to_int64())
   image
 }

@@ -24,7 +24,7 @@ if (pdf) {
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 if (pdf && lineFixtures) routes.set("/blank-page-check.pdf", resolve(lineFixtures, "blank-page-check.pdf"));
 if (lineFixtures) {
-  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png", "recovery-tiny.png"]) {
+  for (const name of ["progressive-partial.jpg", "empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png", "recovery-tiny.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
@@ -63,6 +63,21 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.ok(await page.locator(".preview span").count());
   }
   if (lineFixtures) {
+    const jpeg = await page.evaluate(async () => {
+      const core = await import("/vision.mjs");
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const url = "/progressive-partial.jpg";
+      const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      const { width, height } = core.decodePage(bytes);
+      const engine = await createBrowserOcr({ words: true });
+      try {
+        return { width, height, regions: await engine.recognize(url) };
+      } finally {
+        await engine.close();
+      }
+    });
+    assert.deepEqual([jpeg.width, jpeg.height], [700, 180]);
+    assert.ok(jpeg.regions.some(region => region.text === expected && region.words.length > 0));
     const results = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
       const attempts = [];
