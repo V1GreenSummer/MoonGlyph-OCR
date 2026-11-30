@@ -22,7 +22,7 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 - `--recover-empty` 在首轮没有得到文字时重试。文档和表单预设也可从左右横置的图片恢复文字和原图词框。扫描件方向混杂时，可用 `--recover-sideways` 重试文字很少的页面。 [空结果重试实测](benchmarks/RELEASE.md#空结果重试)
 - 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。 [多语种模型](benchmarks/RELEASE.md#真实中日韩文档)
 
-处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。遇到漏检可加 `--recover-empty`，手写行还可选用 PP-OCRv6 Small 识别器。 [权重获取](benchmarks/DOCUMENTS.md#可选-small-识别器) · [恢复与实测](benchmarks/DOCUMENTS.md#已裁单行的空结果恢复)
+处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。遇到漏检可加 `--recover-empty`，手写行可选用 PP-OCRv6 Small 识别器。在 192 行英文确认样本上，Small 将字符错误率从默认 Tiny 的 19.69% 降至 13.02%。 [确认集与模型对照](benchmarks/DOCUMENTS.md#192-行英文确认集) · [权重获取](benchmarks/DOCUMENTS.md#可选-small-识别器) · [恢复与实测](benchmarks/DOCUMENTS.md#已裁单行的空结果恢复)
 
 做中文票据录入时，可用 `./moonglyph-ocr --preset form --invoice-fields receipt.jpg` 一次获得 OCR 行和票据字段。图片结果的 `fields` 位于顶层，PDF 的每页各有自己的 `fields`。 [字段格式与实测](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
 

@@ -222,6 +222,36 @@ python benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
   PP-OCRv6_rec_small.onnx .assets/iam-confirmation
 ```
 
+### 192 行英文确认集
+
+从同一 IAM-line 测试集第 24 条开始，每隔 120 条取连续 8 条，以 0 为起点，共 24 组、192 行。与前文 48 行无重叠，与最早的 24 行重合 2 行。字符统计保留大小写与标点，词统计在同一规范化文本上按空白切分。编辑次数包含多读出的词，因此词错误率可以超过 100%。Linux 使用 MoonGlyph OCR 0.29.0 的 `line` 预设、Tiny 检测器和同一 ONNX Runtime，三个识别器在 Intel Core Ultra 9 285K 的同一逻辑核上顺序交替运行两轮。整批耗时包含模型初始化、读图和识别。Ocrs 使用前文相同提交及模型。Tesseract 5.5.5 使用 `tessdata_fast` 4.1.0 英文权重和 `--psm 7`。两者逐行启动，只比较识别质量。 [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf) · [Ocrs](https://github.com/robertknight/ocrs/tree/548732120c391e9e48560aa73b670815a9064678)
+
+| 识别配置 | 字符错误率，8,248 字符 | 词错误率，1,705 词 | 完全正确行 | 空输出 | 识别权重 | 192 行整批耗时中位数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| MoonGlyph + PP-OCRv6 Tiny | 19.69% | 62.76% | 1 / 192 | 0 | 4.35 MiB | 13.77 秒 |
+| MoonGlyph + PP-OCRv6 Small | **13.02%** | **48.21%** | 7 / 192 | 0 | 20.25 MiB | 37.07 秒 |
+| MoonGlyph + 英文 PP-OCRv5 Mobile | 16.85% | 48.56% | 13 / 192 | 2 | 7.51 MiB | 18.50 秒 |
+| Ocrs | 55.31% | 103.70% | 0 / 192 | 0 | — | — |
+| Tesseract | 51.72% | 92.67% | 0 / 192 | 10 | — | — |
+
+按字符编辑量选型时，Small 在这组样本上比 Tiny 少 550 次修改。Small 和英文 PP-OCRv5 Mobile 分别在 Linux 与 Chromium 上复跑，两个平台的转录均逐行一致。英文 PP-OCRv5 Mobile 的权重比 Small 小，整行完全正确数较多，整批的字符错误数也较多。应用可根据包体限制和人工核对方式选择模型。 [英文模型与哈希](https://github.com/RapidAI/RapidOCR/blob/v3.10.0/python/rapidocr/default_models.yaml)
+
+复跑需 Python 的 Pillow、RapidFuzz 和 PyArrow，以及上述 Linux 发行包。使用源码中的模型下载工具时，可加 `--with-english-recognizer` 下载并校验英文权重。也可直接使用下方链接。
+
+```sh
+mkdir -p .assets/iam
+curl -fL https://huggingface.co/datasets/Teklia/IAM-line/resolve/fbdad97500ce54635c0d1ba306bf535cb40656cf/data/test.parquet \
+  -o .assets/iam/test.parquet
+curl -fL https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx \
+  -o .assets/iam/en_PP-OCRv5_rec_mobile.onnx
+python3 benchmarks/handwriting_models.py ./ocr-bin ./libonnxruntime.so \
+  ./PP-OCRv6_det_tiny.ort ./PP-OCRv6_rec_tiny.ort ./PP-OCRv6_rec_small.onnx \
+  .assets/iam/confirmation --preset line --test-parquet .assets/iam/test.parquet --iam-confirmation \
+  --english-recognizer .assets/iam/en_PP-OCRv5_rec_mobile.onnx \
+  --ocrs /path/to/ocrs /path/to/ocrs-det.onnx /path/to/ocrs-rec.onnx \
+  --tesseract "$(command -v tesseract)" --tessdata /path/to/tessdata-fast
+```
+
 ## 中文手写体
 
 从 CASIA-HWDB2-line 的固定版测试集取八段，每段 16 行。起点为第 512 条记录（从零计数），段间步长 1,280。共 128 张行图、3,253 个参考字符。字符错误率按 Unicode NFC 统一并去除空白，保留标点。MoonGlyph OCR v0.4.0 的两组使用相同的 Tiny 检测器和 `document` 预设，仅切换识别器。Tesseract 5.5.5 使用 `tessdata_fast` 4.1.0 的简体中文权重和单行模式 `--psm 7`。 [CASIA 原始数据说明](https://nlpr.ia.ac.cn/databases/handwriting/home.html) · [行图数据](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line) · [Tesseract 中文权重](https://github.com/tesseract-ocr/tessdata_fast/blob/4.1.0/chi_sim.traineddata)

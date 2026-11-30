@@ -24,24 +24,35 @@ DATASETS = {
         tuple(range(512, 9473, 1280)), 16, "chi_sim",
     ),
 }
-CASIA_PARQUET_SHA256 = "5ebead0104bc49952468ac98a65f6852c7a27b13fbb2c0603e79ded73610d02a"
+PARQUET_SHA256 = {
+    "iam": "589e05a7db328287d380f33ebc566ebba43baf9f879eb7e102b2706a4212f61b",
+    "casia": "5ebead0104bc49952468ac98a65f6852c7a27b13fbb2c0603e79ded73610d02a",
+}
 
 
 def normalize_chinese(text):
     return "".join(unicode_normalize("NFC", text).split())
 
 
-def evaluate(cases, rows, normalize_text):
+def evaluate(cases, rows, normalize_text, *, count_words=False):
     if [row["image"] for row in rows] != [case["image"] for case in cases]:
         raise ValueError("OCR results do not match the input manifest")
     reference = [normalize_text(case["reference"]) for case in cases]
     prediction = [normalize_text(recognized_text(row)) for row in rows]
-    return {
+    scores = {
         "characters": sum(map(len, reference)),
         "edits": sum(Levenshtein.distance(a, b) for a, b in zip(reference, prediction, strict=True)),
         "exact_lines": sum(a == b for a, b in zip(reference, prediction, strict=True)),
         "empty_lines": prediction.count(""),
     }
+    if count_words:
+        ref_words = [text.split() for text in reference]
+        pred_words = [text.split() for text in prediction]
+        scores["words"] = sum(map(len, ref_words))
+        scores["word_edits"] = sum(
+            Levenshtein.distance(a, b) for a, b in zip(ref_words, pred_words, strict=True)
+        )
+    return scores
 
 
 def widest_regions(rows):
@@ -54,28 +65,23 @@ def widest_regions(rows):
         yield {**row, "regions": [region] if region else []}
 
 
-def tesseract_lines(cases, binary, language, tessdata):
-    command = [binary.resolve(), "-l", language, "--psm", "7"]
-    if tessdata:
-        command.extend(["--tessdata-dir", tessdata.resolve()])
-    rows = []
+def reference_lines(cases, command, suffix=(), *, env=None):
     for case in cases:
         text = subprocess.run(
-            [*command, case["image"], "stdout"], check=True, text=True, capture_output=True,
+            [*command, case["image"], *suffix], env=env, check=True, text=True, capture_output=True,
         ).stdout
-        rows.append({"image": case["image"], "text": text})
-    return rows
+        yield {"image": case["image"], "text": text}
 
 
-def casia_cases(parquet_path, directory, offsets, length):
+def parquet_cases(parquet_path, directory, offsets, length, dataset):
     import pyarrow.parquet as parquet
 
     digest = sha256()
     with parquet_path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
-    if digest.hexdigest() != CASIA_PARQUET_SHA256:
-        raise ValueError("CASIA test parquet does not match the pinned revision")
+    if digest.hexdigest() != PARQUET_SHA256[dataset]:
+        raise ValueError(f"{dataset} test parquet does not match the pinned revision")
     indices = [row for offset in offsets for row in range(offset, offset + length)]
     cases = []
     start = 0
@@ -91,7 +97,7 @@ def casia_cases(parquet_path, directory, offsets, length):
         if len(cases) == len(indices):
             return cases
         start = end
-    raise ValueError("CASIA test parquet ended before all selected lines")
+    raise ValueError(f"{dataset} test parquet ended before all selected lines")
 
 
 def main():
@@ -106,9 +112,14 @@ def main():
     parser.add_argument("--preset", choices=("document", "line"), default="document")
     parser.add_argument("--recover-empty", action="store_true")
     parser.add_argument("--medium-recognizer", type=Path, help="optional ONNX model with embedded alphabet")
-    parser.add_argument("--test-parquet", type=Path, help="fixed CASIA test.parquet")
+    parser.add_argument("--english-recognizer", type=Path, help="optional English PP-OCRv5 ONNX model")
+    parser.add_argument("--test-parquet", type=Path, help="test.parquet at the pinned dataset revision")
+    parser.add_argument("--iam-confirmation", action="store_true",
+                        help="use disjoint blocks across the IAM test split")
     parser.add_argument("--casia-confirmation", action="store_true",
                         help="use a disjoint set of Chinese rows within the same test split")
+    parser.add_argument("--ocrs", type=Path, nargs=3, metavar=("BINARY", "DETECTOR", "RECOGNIZER"),
+                        help="score Ocrs with its detection and recognition models")
     parser.add_argument("--tesseract", type=Path)
     parser.add_argument("--tessdata", type=Path)
     args = parser.parse_args()
@@ -116,16 +127,24 @@ def main():
         parser.error("--tessdata requires --tesseract")
     if args.dataset == "casia" and args.test_parquet is None:
         parser.error("--test-parquet is required for --dataset casia")
-    if args.dataset == "iam" and (args.test_parquet or args.casia_confirmation):
-        parser.error("--test-parquet and --casia-confirmation apply to --dataset casia")
+    if args.casia_confirmation and args.dataset != "casia":
+        parser.error("--casia-confirmation applies to --dataset casia")
+    if (args.iam_confirmation or args.english_recognizer) and args.dataset != "iam":
+        parser.error("--iam-confirmation and --english-recognizer apply to --dataset iam")
+    if args.iam_confirmation and args.test_parquet is None:
+        parser.error("--iam-confirmation requires --test-parquet")
     directory = args.output.resolve()
     directory.mkdir()
     dataset, revision, offsets, length, language = DATASETS[args.dataset]
     if args.casia_confirmation:
         offsets = tuple(offset + 640 for offset in offsets)
-    normalize_text = normalize_chinese if args.dataset == "casia" else normalize
+    if args.iam_confirmation:
+        offsets = tuple(range(24, 2785, 120))
+        length = 8
+    count_words = args.dataset == "iam"
+    normalize_text = normalize if count_words else normalize_chinese
     if args.test_parquet:
-        cases = casia_cases(args.test_parquet, directory, offsets, length)
+        cases = parquet_cases(args.test_parquet, directory, offsets, length, args.dataset)
     else:
         samples = fetch_manifest(dataset, "test", length, revision, offset=offsets[0])
         with ThreadPoolExecutor(max_workers=6) as pool:
@@ -137,6 +156,8 @@ def main():
     models = {"tiny": args.tiny_recognizer, "small": args.small_recognizer}
     if args.medium_recognizer:
         models["medium"] = args.medium_recognizer
+    if args.english_recognizer:
+        models["english"] = args.english_recognizer
     environment = {**os.environ, "MOONBIT_OCR_DETECTOR_CENTERED": "1"}
     elapsed = {name: [] for name in models}
     quality = {}
@@ -152,7 +173,10 @@ def main():
             elapsed[name].append(perf_counter() - start)
             (directory / f"{name}-{trial}.ndjson").write_text(result.stdout, encoding="utf-8")
             rows = list(map(json.loads, result.stdout.splitlines()))
-            scores = evaluate(cases, rows, normalize_text)
+            failures = sum("error" in row for row in rows)
+            if failures:
+                raise ValueError(f"{name} failed on {failures} of {len(cases)} input lines")
+            scores = evaluate(cases, rows, normalize_text, count_words=count_words)
             if name in quality and scores != quality[name]:
                 raise ValueError(f"{name} produced different quality results on repeat")
             quality[name] = scores
@@ -160,15 +184,27 @@ def main():
                 widest[name] = evaluate(cases, list(widest_regions(rows)), normalize_text)
     for name, scores in quality.items():
         scores.update(recognizer_bytes=models[name].stat().st_size, batch_median_seconds=median(elapsed[name]))
+    references = {}
     if args.tesseract:
-        rows = tesseract_lines(cases, args.tesseract, language, args.tessdata)
-        (directory / "tesseract.ndjson").write_text(
+        command = [args.tesseract.resolve(), "-l", language, "--psm", "7"]
+        if args.tessdata:
+            command.extend(["--tessdata-dir", args.tessdata.resolve()])
+        references["tesseract"] = reference_lines(cases, command, ("stdout",))
+    if args.ocrs:
+        binary, detector, recognizer = [path.resolve() for path in args.ocrs]
+        ocrs_env = {**os.environ, "RAYON_NUM_THREADS": "1", "RTEN_NUM_THREADS": "1"}
+        references["ocrs"] = reference_lines(
+            cases, [binary, "--detect-model", detector, "--rec-model", recognizer], env=ocrs_env,
+        )
+    for name, predictions in references.items():
+        rows = list(predictions)
+        (directory / f"{name}.ndjson").write_text(
             "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8",
         )
-        quality["tesseract"] = evaluate(cases, rows, normalize_text)
+        quality[name] = evaluate(cases, rows, normalize_text, count_words=count_words)
     report = {"dataset": dataset, "revision": revision, "offsets": offsets,
               "preset": args.preset, "recover_empty": args.recover_empty,
-              "lines": len(cases), "models": quality}
+              "lines": len(cases), "lines_per_offset": length, "models": quality}
     if widest:
         report["widest_region_only"] = widest
     print(json.dumps(report, indent=2))
