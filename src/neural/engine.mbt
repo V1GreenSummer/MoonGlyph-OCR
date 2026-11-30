@@ -272,6 +272,7 @@ fn Engine::recognize_source(
   detector_limit : Int32,
   tile_size : Int32?,
   stage : (String) -> Unit,
+  split_form_fields~ : Bool = true,
 ) -> Array[TextRegion] raise {
   let correction = if self.orientation is Some(classifier) {
     let correction = self.classify_orientation(classifier, image)
@@ -281,12 +282,13 @@ fn Engine::recognize_source(
     self.rotation
   }
   match correction {
-    Unrotated => self.recognize_page(image, detector_limit, tile_size, stage)
+    Unrotated =>
+      self.recognize_page(image, detector_limit, tile_size, split_form_fields, stage)
     rotation => {
       let corrected = rotation.apply(image)
       stage("page rotation")
       self
-      .recognize_page(corrected, detector_limit, tile_size, stage)
+      .recognize_page(corrected, detector_limit, tile_size, split_form_fields, stage)
       .map(region => {
         ..region,
         bounds: rotation.source_bounds(image, region.bounds),
@@ -333,10 +335,11 @@ fn Engine::recognize_page(
   image : @image.ImageData,
   detector_limit : Int32,
   tile_size : Int32?,
+  split_form_fields : Bool,
   stage : (String) -> Unit,
 ) -> Array[TextRegion] raise {
   let regions = self.recognize_detection(
-    image, detector_limit, tile_size, self.strip_height, false, stage,
+    image, detector_limit, tile_size, self.strip_height, false, split_form_fields, stage,
   )
   if !self.recover_empty || !regions.is_empty() {
     return regions
@@ -345,7 +348,9 @@ fn Engine::recognize_page(
       detector_limit, self.strip_height.unwrap_or(0), image.height, tile_size.unwrap_or(0),
     ) is Some((limit, strip)) {
     stage("empty detection retry")
-    self.recognize_detection(image, limit, None, if strip == 0 { None } else { Some(strip) }, true, stage)
+    self.recognize_detection(
+      image, limit, None, if strip == 0 { None } else { Some(strip) }, true, split_form_fields, stage,
+    )
   } else {
     regions
   }
@@ -368,6 +373,7 @@ fn Engine::recognize_detection(
   tile_size : Int32?,
   strip_height : Int32?,
   recovering : Bool,
+  split_form_fields : Bool,
   stage : (String) -> Unit,
 ) -> Array[TextRegion] raise {
   let page = @ocr.Box::new(0, 0, image.width, image.height)
@@ -396,11 +402,38 @@ fn Engine::recognize_detection(
   let regions : Array[TextRegion] = []
   let slopes = []
   for crop in ordered {
-    let (text, confidence, words) = self.read_region(image, crop)
-    if text != "" && confidence >= 0.45F &&
-      (!recovering || @vision.keep_recovered_region(text, confidence)) {
-      regions.push({ text, bounds: crop.text_bounds(), confidence, words, })
-      if (self.section_layout || self.row_layout) && !self.line_layout {
+    let locate_fields = split_form_fields && !recovering && self.row_layout &&
+      crop.can_split_form_fields()
+    let (text, confidence, words) = self.read_region(image, crop, locate_words=locate_fields)
+    if text == "" || confidence < 0.45F ||
+      (recovering && !@vision.keep_recovered_region(text, confidence)) {
+      continue
+    }
+    let fragments = if locate_fields && words is Some(words) {
+      crop.split_form_fields(text, words)
+    } else {
+      []
+    }
+    let previous = regions.length()
+    if fragments.is_empty() {
+      regions.push({
+        text,
+        bounds: crop.text_bounds(),
+        confidence,
+        words: if self.words { words } else { None },
+      })
+    } else {
+      for (text, bounds, located) in fragments {
+        regions.push({
+          text,
+          bounds,
+          confidence,
+          words: if self.words { Some(located) } else { None },
+        })
+      }
+    }
+    if (self.section_layout || self.row_layout) && !self.line_layout {
+      for _ in previous..<regions.length() {
         slopes.push(crop.baseline_slope())
       }
     }
@@ -518,6 +551,7 @@ fn Engine::read_region(
   self : Engine,
   image : @image.ImageData,
   crop : @vision.TextCrop,
+  locate_words~ : Bool = false,
 ) -> (String, Float, Array[@vision.LocatedWord]?) raise {
   let input = @vision.recognizer_input(
     image,
@@ -533,7 +567,7 @@ fn Engine::read_region(
   )
   match shape {
     [1L, _, classes] if classes > 0L && classes <= 2_147_483_647L => {
-      if self.words {
+      if self.words || locate_words {
         if self.decoder.decode_words(
             probabilities[:],
             classes.to_int(),

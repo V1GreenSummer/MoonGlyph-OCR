@@ -150,7 +150,7 @@ export async function createOcr({
   if (tableBytes !== undefined && tableSequenceLimit === 0) {
     throw new Error("Invalid table sequence limit metadata");
   }
-  const decoder = allowedChars === undefined && !beamSearch && !words && tableLabels === undefined
+  const decoder = allowedChars === undefined && !beamSearch && !words && preset !== "form" && tableLabels === undefined
     ? undefined
     : core.makeDecoder(labels, allowedChars ?? "", allowedChars === undefined, beamSearch);
   const options = { executionProviders: ["wasm"], ...sessionOptions };
@@ -351,7 +351,7 @@ export async function createOcr({
 
   const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
 
-  async function readCrop(page, crop, tableRequest) {
+  async function readCrop(page, crop, tableRequest, splitFields = false) {
     const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
     const region = await runModel(runtime, rec, input,
       ([batch, time, classes, ...extra], data) => {
@@ -360,7 +360,9 @@ export async function createOcr({
             time * classes !== data.length) {
           throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
         }
-        const decoded = words || tableRequest
+        const decoded = splitFields
+          ? core.decodeFormFields(page, crop, data, classes, decoder, recognizerLimit, words)
+          : words || tableRequest
           ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
           : decoder === undefined
           ? core.decodeRegion(crop, data, classes, labels)
@@ -368,7 +370,7 @@ export async function createOcr({
         if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
         return JSON.parse(decoded);
       });
-    if (region) {
+    if (region && !splitFields) {
       const bounds = core.textBounds?.(crop);
       if (bounds) {
         const [left, top, right, bottom] = bounds;
@@ -387,10 +389,13 @@ export async function createOcr({
     const regions = [];
     const slopes = [];
     for (const crop of core.orderCrops(crops, anchorCount)) {
-      const region = await readCrop(page, crop, tableRequest);
-      if (region && (!recovering || core.keepRecoveredRegion(region.text, region.confidence))) {
-        regions.push(region);
-        if (sectionLayout || preset === "form") slopes.push(core.baselineSlope?.(crop) ?? 0);
+      const splitFields = preset === "form" && !tableRequest && !recovering && core.canSplitFormFields(crop);
+      const result = await readCrop(page, crop, tableRequest, splitFields);
+      for (const region of splitFields ? result : [result]) {
+        if (region && (!recovering || core.keepRecoveredRegion(region.text, region.confidence))) {
+          regions.push(region);
+          if (sectionLayout || preset === "form") slopes.push(core.baselineSlope?.(crop) ?? 0);
+        }
       }
     }
     let ordered = regions;

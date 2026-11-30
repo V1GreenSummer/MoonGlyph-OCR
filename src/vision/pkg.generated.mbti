@@ -217,7 +217,9 @@ pub struct TextCrop {
   // private fields
 }
 pub fn TextCrop::baseline_slope(Self) -> Float
+pub fn TextCrop::can_split_form_fields(Self) -> Bool
 pub fn TextCrop::height(Self) -> Float
+pub fn TextCrop::split_form_fields(Self, String, Array[LocatedWord]) -> Array[(String, @moonglyph-ocr.Box, Array[LocatedWord])]
 pub fn TextCrop::text_bounds(Self) -> @moonglyph-ocr.Box
 
 // Type aliases

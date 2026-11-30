@@ -706,6 +706,42 @@ pub fn decode_region_words_with_limit(
 }
 
 ///|
+#export_name("canSplitFormFields")
+pub fn can_split_form_fields(crop : @vision.TextCrop) -> Bool {
+  crop.can_split_form_fields()
+}
+
+///|
+#export_name("decodeFormFields")
+pub fn decode_form_fields(
+  page : @image.ImageData,
+  crop : @vision.TextCrop,
+  data : FloatBuffer,
+  classes : Int32,
+  decoder : @vision.CtcDecoder,
+  width_limit : Int32,
+  include_words : Bool,
+) -> String {
+  guard decoder.decode_words(
+      borrow_floats(data)[:], classes, crop, image=page, width_limit~,
+    ) is Some((text, confidence, words)) else {
+    return ""
+  }
+  if text == "" || confidence < 0.45F {
+    return "[]"
+  }
+  let fields = crop.split_form_fields(text, words)
+  if fields.is_empty() {
+    fields.push((text, crop.text_bounds(), words))
+  }
+  Json::array(fields.map(pair => {
+    let (value, bounds, located) = pair
+    let words = if include_words { Some(located) } else { None }
+    region_json(value, bounds, confidence, words?)
+  })).stringify()
+}
+
+///|
 fn encode_word_region(
   crop : @vision.TextCrop,
   data : FloatBuffer,
@@ -737,14 +773,24 @@ fn encode_region(
   if text == "" || confidence < 0.45F {
     "null"
   } else {
-    let fields : Map[String, Json] = {
-      "text": ToJson::to_json(text),
-      "bounds": crop.bounds.to_json(),
-      "confidence": ToJson::to_json(confidence),
-    }
-    if words is Some(words) {
-      fields["words"] = ToJson::to_json(words)
-    }
-    Json::object(fields).stringify()
+    region_json(text, crop.bounds, confidence, words?).stringify()
   }
+}
+
+///|
+fn region_json(
+  text : String,
+  bounds : @ocr.Box,
+  confidence : Float,
+  words? : Array[@vision.LocatedWord],
+) -> Json {
+  let fields : Map[String, Json] = {
+    "text": ToJson::to_json(text),
+    "bounds": bounds.to_json(),
+    "confidence": ToJson::to_json(confidence),
+  }
+  if words is Some(words) {
+    fields["words"] = ToJson::to_json(words)
+  }
+  Json::object(fields)
 }

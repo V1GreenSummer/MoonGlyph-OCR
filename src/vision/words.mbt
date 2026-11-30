@@ -237,3 +237,50 @@ pub fn CtcDecoder::decode_words(
   }
   Some((text, confidence, words))
 }
+
+///|
+/// Wide detections can span adjacent fields in a form row.
+pub fn TextCrop::can_split_form_fields(self : TextCrop) -> Bool {
+  let { left, top, right, bottom } = self.text_bounds
+  bottom > top && right - left >= 4 * (bottom - top)
+}
+
+///|
+/// Split a form line at gaps at least as wide as a full line height.
+/// Return no fragments when the word alignment cannot reproduce the line.
+pub fn TextCrop::split_form_fields(
+  self : TextCrop,
+  text : String,
+  words : Array[LocatedWord],
+) -> Array[(String, @ocr.Box, Array[LocatedWord])] {
+  guard self.can_split_form_fields() else { return [] }
+  let line = self.text_bounds
+  let gap = (line.bottom - line.top).max(12)
+  let cuts = []
+  for i in 1..<words.length() {
+    if words[i].bounds.left - words[i - 1].bounds.right >= gap {
+      cuts.push(i)
+    }
+  }
+  if cuts.is_empty() || words.map(word => word.text).join(" ") != text.trim().to_owned() {
+    return []
+  }
+  cuts.push(words.length())
+  let mut start = 0
+  cuts.map(end => {
+    let group = words[start:end].to_owned()
+    start = end
+    let first = group[0].bounds
+    let mut left = first.left
+    let mut top = first.top
+    let mut right = first.right
+    let mut bottom = first.bottom
+    for word in group {
+      left = left.min(word.bounds.left)
+      top = top.min(word.bounds.top)
+      right = right.max(word.bounds.right)
+      bottom = bottom.max(word.bounds.bottom)
+    }
+    (group.map(word => word.text).join(" "), @ocr.Box::new(left, top, right, bottom), group)
+  })
+}
