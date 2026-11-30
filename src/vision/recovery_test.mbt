@@ -14,3 +14,14 @@ test "empty retry retains confident transcriptions with multiple characters" {
   assert_false(@vision.keep_recovered_region("  A /", 0.9F))
   assert_false(@vision.keep_recovered_region("  ...", 0.95F))
 }
+
+///|
+test "sideways recovery requires substantial high-confidence text and a clear winner" {
+  assert_eq(@vision.recovery_evidence("22 lorem / ?", 1.0F), 7.0)
+  assert_eq(@vision.recovery_evidence("Long but uncertain text", 0.69F), 0.0)
+  assert_eq(@vision.recovery_evidence("文字辨識", 1.0F), 4.0)
+  assert_true(@vision.sideways_recovery_rotation(30.0, 15.0) is Clockwise)
+  assert_true(@vision.sideways_recovery_rotation(0.0, 16.0) is Counterclockwise)
+  assert_true(@vision.sideways_recovery_rotation(15.9, 0.0) is Unrotated)
+  assert_true(@vision.sideways_recovery_rotation(32.0, 26.0) is Unrotated)
+}

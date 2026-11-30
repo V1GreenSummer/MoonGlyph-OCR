@@ -383,6 +383,18 @@ pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
 }
 
 ///|
+#export_name("recoveryEvidence")
+pub fn recovery_evidence(text : String, confidence : Float) -> Double {
+  @vision.recovery_evidence(text, confidence)
+}
+
+///|
+#export_name("sidewaysRecoveryRotation")
+pub fn sideways_recovery_rotation(clockwise : Double, counterclockwise : Double) -> Int32 {
+  @vision.sideways_recovery_rotation(clockwise, counterclockwise).degrees()
+}
+
+///|
 #export_name("pageTiles")
 pub fn page_tiles(
   page : @image.ImageData,

@@ -78,11 +78,15 @@ pub fn[T] reading_order_by(Array[T], (T) -> @moonglyph-ocr.Box, anchor_count? : 
 
 pub fn recognizer_input(@image.ImageData, TextCrop, width_limit? : Int32) -> ModelInput
 
+pub fn recovery_evidence(String, Float) -> Double
+
 pub fn[T] row_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
 
 pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Float) -> Array[T]
 
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
+
+pub fn sideways_recovery_rotation(Double, Double) -> PageRotation
 
 pub fn stretch_table_for_recovery(@image.ImageData) -> @image.ImageData?
 

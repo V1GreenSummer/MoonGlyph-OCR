@@ -272,8 +272,9 @@ fn Engine::recognize_source(
   detector_limit : Int32,
   tile_size : Int32?,
   stage : (String) -> Unit,
-  split_form_fields~ : Bool = true,
+  table_request~ : Bool = false,
 ) -> Array[TextRegion] raise {
+  let split_form_fields = !table_request
   let correction = if self.orientation is Some(classifier) {
     let correction = self.classify_orientation(classifier, image)
     stage("page orientation (\{correction.degrees()} degrees clockwise)")
@@ -281,7 +282,54 @@ fn Engine::recognize_source(
   } else {
     self.rotation
   }
-  match correction {
+  let regions = self.recognize_rotated_page(
+    image, correction, detector_limit, tile_size, split_form_fields, stage,
+  )
+  guard regions.is_empty() &&
+    self.recover_empty &&
+    !table_request &&
+    !self.line_layout &&
+    (self.section_layout || self.row_layout) &&
+    correction is Unrotated &&
+    self.orientation is None &&
+    tile_size is None else {
+    return regions
+  }
+  stage("sideways page retry")
+  let clockwise = self.recognize_rotated_page(
+    image, Clockwise, detector_limit, None, split_form_fields, stage,
+  )
+  let counterclockwise = self.recognize_rotated_page(
+    image, Counterclockwise, detector_limit, None, split_form_fields, stage,
+  )
+  match @vision.sideways_recovery_rotation(
+    rotation_evidence(clockwise),
+    rotation_evidence(counterclockwise),
+  ) {
+    Clockwise => clockwise
+    Counterclockwise => counterclockwise
+    _ => regions
+  }
+}
+
+///|
+fn rotation_evidence(regions : Array[TextRegion]) -> Double {
+  regions.iter().fold(init=0.0, (score, region) => {
+    score + @vision.recovery_evidence(region.text, region.confidence)
+  })
+}
+
+///|
+fn Engine::recognize_rotated_page(
+  self : Engine,
+  image : @image.ImageData,
+  rotation : @vision.PageRotation,
+  detector_limit : Int32,
+  tile_size : Int32?,
+  split_form_fields : Bool,
+  stage : (String) -> Unit,
+) -> Array[TextRegion] raise {
+  match rotation {
     Unrotated =>
       self.recognize_page(image, detector_limit, tile_size, split_form_fields, stage)
     rotation => {

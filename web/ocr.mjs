@@ -430,6 +430,26 @@ export async function createOcr({
     return regions;
   }
 
+  async function recognizeRotatedPage(source, correction) {
+    const page = correction === 0 ? source : core.rotatePage(source, correction);
+    const regions = await recognizePageWithRetry(page, false);
+    if (correction === 0) return regions;
+    const restore = (region) => {
+      const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
+      region.bounds = { left, top, right, bottom };
+    };
+    for (const region of regions) {
+      restore(region);
+      if (region.words) for (const word of region.words) restore(word);
+    }
+    return regions;
+  }
+
+  function rotationEvidence(regions) {
+    return regions.reduce((score, region) =>
+      score + core.recoveryEvidence(region.text, region.confidence), 0);
+  }
+
   function enqueue(preparePage, { tableRequest = false, tableRegion, automatic = false } = {}) {
     if (closing) return Promise.reject(new Error("OCR engine is closed"));
     const task = pending.then(async () => {
@@ -452,21 +472,20 @@ export async function createOcr({
         }
         source = core.cropTableRegion(source, ...coordinates);
       }
+      if (tableRequest) return recognizeTablePage(source, coordinates);
       const correction = orientation === undefined ? rotation : await classifyPage(source);
-      const page = correction === 0 ? source : core.rotatePage(source, correction);
-      if (tableRequest) return recognizeTablePage(page, coordinates);
-      const ordered = await recognizePageWithRetry(page, false);
-      if (correction !== 0) {
-        const restore = (region) => {
-          const [left, top, right, bottom] = core.sourceBounds(source, correction, ...rectangle(region));
-          region.bounds = { left, top, right, bottom };
-        };
-        for (const region of ordered) {
-          restore(region);
-          if (region.words) for (const word of region.words) restore(word);
-        }
+      const regions = await recognizeRotatedPage(source, correction);
+      if (regions.length || !recoverEmpty || orientation !== undefined || correction !== 0 ||
+          tileSize !== 0 || preset === "line" || (!sectionLayout && preset !== "form")) {
+        return regions;
       }
-      return ordered;
+      const clockwise = await recognizeRotatedPage(source, 90);
+      const counterclockwise = await recognizeRotatedPage(source, 270);
+      const winner = core.sidewaysRecoveryRotation(
+        rotationEvidence(clockwise), rotationEvidence(counterclockwise));
+      if (winner === 90) return clockwise;
+      if (winner === 270) return counterclockwise;
+      return regions;
     });
     pending = task.catch(() => {});
     return task;

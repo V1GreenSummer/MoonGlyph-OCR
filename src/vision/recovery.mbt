@@ -26,8 +26,7 @@ pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
   }
   let mut count = 0
   for character in text {
-    if (!character.is_ascii() && !character.is_whitespace()) ||
-      character.is_ascii_alphabetic() || character.is_ascii_digit() {
+    if recovery_character(character) {
       count += 1
       if count == 2 {
         return true
@@ -35,4 +34,35 @@ pub fn keep_recovered_region(text : String, confidence : Float) -> Bool {
     }
   }
   false
+}
+
+///|
+fn recovery_character(character : Char) -> Bool {
+  (!character.is_ascii() && !character.is_whitespace()) ||
+  character.is_ascii_alphabetic() || character.is_ascii_digit()
+}
+
+///|
+/// Count high-confidence text for comparing two sideways page corrections.
+pub fn recovery_evidence(text : String, confidence : Float) -> Double {
+  if !(confidence >= 0.7F) {
+    return 0.0
+  }
+  let count = text.iter().fold(init=0, (count, character) => {
+    if recovery_character(character) { count + 1 } else { count }
+  })
+  let confidence = confidence.to_double()
+  count.to_double() * confidence * confidence
+}
+
+///|
+/// Choose a quarter turn only when its text is substantial and clearly stronger.
+pub fn sideways_recovery_rotation(clockwise : Double, counterclockwise : Double) -> PageRotation {
+  if clockwise >= 16.0 && clockwise >= 1.5 * counterclockwise {
+    Clockwise
+  } else if counterclockwise >= 16.0 && counterclockwise >= 1.5 * clockwise {
+    Counterclockwise
+  } else {
+    Unrotated
+  }
 }

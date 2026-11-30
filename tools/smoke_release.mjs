@@ -23,7 +23,7 @@ if (pdf) {
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
 if (lineFixtures) {
-  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png"]) {
+  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png", "recovery-sideways.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
@@ -85,6 +85,27 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.equal(recovered[0].text, expected);
     assert.deepEqual(recovered[0].bounds, { left: 0, top: 0, right: 345, bottom: 58 });
     assert.ok(recovered[0].words?.length > 0);
+    const sideways = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const engine = await createBrowserOcr({ preset: "document", words: true, recoverEmpty: true });
+      try {
+        return await engine.recognize("/recovery-sideways.png");
+      } finally {
+        await engine.close();
+      }
+    });
+    assert.deepEqual(sideways.map(({ text }) => text),
+      Array.from({ length: 6 }, (_, index) => "Page orientation check " + (index + 1)));
+    for (const region of sideways) {
+      assert.ok(region.words?.length);
+      for (const { bounds: b } of [region, ...region.words]) {
+        assert.ok(0 <= b.left && b.left < b.right && b.right <= 600);
+        assert.ok(0 <= b.top && b.top < b.bottom && b.bottom <= 750);
+      }
+      const b = region.bounds;
+      assert.ok(b.bottom - b.top > b.right - b.left);
+    }
+
   }
   if (pdf) {
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));

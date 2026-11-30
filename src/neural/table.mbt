@@ -220,7 +220,7 @@ fn Engine::recognize_table_crop(
   let layout = table.recognize_page(image)
   stage("table structure")
   let (text_image, scale) = layout.prepare_text_image(image)
-  let regions = self.recognize_source(text_image, detector_limit, tile_size, stage, split_form_fields=false)
+  let regions = self.recognize_source(text_image, detector_limit, tile_size, stage, table_request=true)
   let words = []
   for region in regions {
     if region.words is Some(located) && !located.is_empty() {

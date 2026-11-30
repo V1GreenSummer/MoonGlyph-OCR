@@ -87,6 +87,13 @@ line = Image.new("RGB", (345, 58), "white")
 line.save(output / "recovery-blank.png")
 ImageDraw.Draw(line).text((8, 3), "Open text 2026", font=line_font, fill="black")
 line.save(output / "recovery-line.png")
+sideways = Image.new("RGB", (750, 600), "white")
+sideways_draw = ImageDraw.Draw(sideways)
+sideways_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 36)
+for row in range(6):
+    sideways_draw.text((45, 45 + row * 72), f"Page orientation check {row + 1}",
+                       font=sideways_font, fill="black")
+sideways.transpose(Image.Transpose.ROTATE_90).save(output / "recovery-sideways.png")
 # A deterministic detector with no detections exercises the real recognizer fallback.
 det_input = helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, "height", "width"])
 det_output = helper.make_tensor_value_info("map", TensorProto.FLOAT, [1, 1, 32, 32])
@@ -234,6 +241,25 @@ check_line() {
 check_line "$output/recovery-line.png" | grep -Fx '[]'
 check_line "$output/recovery-line.png" --recover-empty | grep -F 'Open text 2026'
 check_line "$output/recovery-blank.png" --recover-empty | grep -Fx '[]'
+"$native/moonglyph-ocr" "$output/recovery-sideways.png" --preset document --json | grep -Fx '[]'
+"$native/moonglyph-ocr" "$output/recovery-sideways.png" --preset document --recover-empty --words --json \
+  > "$output/recovery-sideways.json"
+python - "$output/recovery-sideways.json" <<'PYVERIFY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    regions = json.load(source)
+assert [region["text"] for region in regions] == [f"Page orientation check {i}" for i in range(1, 7)]
+for region in regions:
+    assert region["words"]
+    for part in [region, *region["words"]]:
+        bounds = part["bounds"]
+        assert 0 <= bounds["left"] < bounds["right"] <= 600
+        assert 0 <= bounds["top"] < bounds["bottom"] <= 750
+    b = region["bounds"]
+    assert b["bottom"] - b["top"] > b["right"] - b["left"]
+PYVERIFY
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
