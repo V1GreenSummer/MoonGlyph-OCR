@@ -434,6 +434,37 @@ python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
   --indices 103 1519 1650 1801 2808 3251 3681 4429 4686 6293 6957 7617 8286
 ```
 
+### 长序列模型回退
+
+选择 v0.15.0 的 `slanet-plus-long.onnx` 后，同一份权重可接受两个序列预算。识别先按 501 个位置运行，遇到截断时尝试行间分段。若分段也无法拼接，再用 1,024 个位置对整张表推理一次。浏览器和 Linux 都在一次加载的同一个模型会话中传入预算。
+
+```sh
+./moonglyph-ocr report.png --preset form --table-model slanet-plus-long.onnx
+python tools/prepare_table_model.py slanet-plus.onnx slanet-plus-long.onnx --long-sequence
+```
+
+JavaScript 在 `createBrowserOcr` 的 `tableModel` 选项传入该模型 URL。MoonBit 使用 `Engine::open` 的 `table_model_url`。可选模型来自同一份固定的 RapidTable SLANet Plus 权重。转换把三个缓冲区尺寸和循环停止条件接到序列预算输入，并将对应的尺寸注解设为动态值。 [获取模型](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases/tag/v0.15.0)
+
+同一批 13 张密集表再测，并追加 22 张未参与开发的表格。22 张是固定公版标注中其余符合门槛的样本，门槛为单元格数、两倍行数和三倍跨度属性数之和至少 495。Linux 和 Chromium 的结构计数一致。 [标注与图片固定版本](https://huggingface.co/datasets/ChatDOC/OCRFlux-pubtabnet-single/tree/ebff1fc7377caa6002a7ea73987dc2452c72b8eb)
+
+| 样本与指标 | v0.14.0 Linux | v0.15.0 长序列 Linux | v0.15.0 长序列 Chromium |
+| --- | ---: | ---: | ---: |
+| 开发组返回结构 | 7 / 13 | 12 / 13 | 12 / 13 |
+| 开发组整表结构完全匹配 | 2 / 13 | 3 / 13 | 3 / 13 |
+| 开发组位置、跨度匹配单元格 | 3,142 / 5,922 | 5,115 / 5,922 | 5,115 / 5,922 |
+| 留出组返回结构 | 17 / 22 | 22 / 22 | 22 / 22 |
+| 留出组整表结构完全匹配 | 10 / 22 | 10 / 22 | 10 / 22 |
+| 留出组位置、跨度匹配单元格 | 8,311 / 11,527 | 10,844 / 11,527 | 10,844 / 11,527 |
+| 留出组非空单元格文字完全正确 | 3,814 / 9,363 | 4,277 / 9,363 | 4,277 / 9,363 |
+
+Linux 上，旧版已成功的 24 张密集表，以及额外 40 张常规表的 JSON 都与升级后的结果逐字节一致。开发组的第 103 条样本在 1,024 个位置内仍无结束标记。
+
+```sh
+python benchmarks/table_structure.py tables.jsonl tables.tar.gz "$NATIVE" \
+  slanet-plus-long.onnx .assets/long-table-confirm \
+  --indices 597 1001 1843 2468 2685 3017 3194 3856 4299 4307 4810 4894 5235 5727 5821 5891 6117 6450 7032 8340 8649 8930
+```
+
 ### 单元格边缘的文字
 
 在原先的重叠规则上增加一条容错。词框至少有四分之一与单元格重叠，且词的中心距单元格的横向和纵向边界都在限定范围内时，也可归入该格。单轴容差取词框高度的四分之一和 4 像素中的较小值。两种构建使用同一个 SLANet Plus 模型和 OCR 预设。

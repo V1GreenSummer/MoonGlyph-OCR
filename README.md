@@ -55,6 +55,8 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 从 v0.14.0 起，SLANet 用完结构输出额度时，可以沿行间空隙分段推理，再把对齐的单元格拼回整张表。 [密集表格复测](benchmarks/DOCUMENTS.md#密集表格的分段恢复)
 
+从 v0.15.0 起，密集表格可选用 `slanet-plus-long.onnx`。分段拼接未成功时，同一个模型可以将整表输出额度扩到 1,024 个位置再试一次。 [模型用法与 35 张大表实测](benchmarks/DOCUMENTS.md#长序列模型回退)
+
 ## 接入网页应用
 
 将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。 [静态资源压缩配置与实测](benchmarks/BROWSER.md#首次加载与-http-压缩)
@@ -63,7 +65,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.14.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.14.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.15.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.15.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
