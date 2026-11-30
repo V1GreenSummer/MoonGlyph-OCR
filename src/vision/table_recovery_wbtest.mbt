@@ -15,6 +15,29 @@ test "sequence budget exhaustion is distinct from an ordinary incomplete table" 
 }
 
 ///|
+test "an extended table can end after the legacy output budget" {
+  let labels = ["<tr>", "<td></td>", "</tr>"]
+  let steps = 541
+  let scores = Array::make(steps * 5, 0.0F)
+  let coordinates = Array::make(steps * 8, 0.0F)
+  for step in 0..<steps {
+    let token = if step == steps - 1 { 4 } else { step % 3 + 1 }
+    scores[step * 5 + token] = 1.0F
+  }
+  let layout = decode_table(
+    scores[:], coordinates[:], labels, width=40, height=40, sequence_limit=1024,
+  )
+  assert_eq((layout.rows, layout.columns, layout.cells.length()), (180, 1, 180))
+  let rejected = try {
+    ignore(decode_table(scores[:], coordinates[:], labels, width=40, height=40))
+    false
+  } catch {
+    InvalidTable(message) => message == "invalid table predictions"
+  }
+  assert_true(rejected)
+}
+
+///|
 fn recovery_test_row(first : @ocr.Box, second : @ocr.Box) -> TableLayout {
   {
     rows: 1,

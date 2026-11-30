@@ -58,11 +58,11 @@ export function readOcrInput(source, signal) {
   return bytes(source, maxEncodedImageBytes, signal);
 }
 
-async function openModel(runtime, model, options, outputCount = 1) {
+async function openModel(runtime, model, options, outputCount = 1, inputCount = 1) {
   const session = await runtime.InferenceSession.create(model, options);
-  if (session.inputNames.length !== 1 || session.outputNames.length !== outputCount) {
+  if (session.inputNames.length !== inputCount || session.outputNames.length !== outputCount) {
     await session.release();
-    throw new Error(`Expected an OCR model with one input and ${outputCount} output(s)`);
+    throw new Error(`Expected an OCR model with ${inputCount} input(s) and ${outputCount} output(s)`);
   }
   return session;
 }
@@ -143,6 +143,13 @@ export async function createOcr({
   if (tableCoordinates !== undefined && !["square", "image"].includes(tableCoordinates)) {
     throw new Error("Invalid table coordinate metadata");
   }
+  const tableSequenceLimit = tableBytes === undefined ? 0 :
+    core.tableSequenceLimit(embeddedMetadata(tableBytes, "table_sequence_limit") ?? "");
+  const legacyTableSequence = tableBytes === undefined ? 0 : core.tableSequenceLimit("");
+  const adjustableTableSequence = tableSequenceLimit > legacyTableSequence;
+  if (tableBytes !== undefined && tableSequenceLimit === 0) {
+    throw new Error("Invalid table sequence limit metadata");
+  }
   const decoder = allowedChars === undefined && !beamSearch && !words && tableLabels === undefined
     ? undefined
     : core.makeDecoder(labels, allowedChars ?? "", allowedChars === undefined, beamSearch);
@@ -156,7 +163,13 @@ export async function createOcr({
   try {
     rec = await openModel(runtime, recognizerBytes, options);
     if (orientationBytes !== undefined) orientation = await openModel(runtime, orientationBytes, options);
-    if (tableBytes !== undefined) table = await openModel(runtime, tableBytes, { logSeverityLevel: 3, ...options }, 2);
+    if (tableBytes !== undefined) {
+      table = await openModel(runtime, tableBytes, { logSeverityLevel: 3, ...options }, 2,
+        adjustableTableSequence ? 2 : 1);
+      if (adjustableTableSequence && table.inputNames[1] !== "table_sequence_positions") {
+        throw new Error("Missing adjustable SLANet sequence input");
+      }
+    }
     if (tableDetectorBytes !== undefined) {
       tableDetector = await runtime.InferenceSession.create(tableDetectorBytes, { logSeverityLevel: 3, ...options });
       if (tableDetector.inputNames.join(",") !== "image,scale_factor" ||
@@ -226,34 +239,48 @@ export async function createOcr({
           if (failure.name !== "TableDecodeError") throw failure;
         }
       }
-      if (layout === undefined) throw error;
+      if (layout === undefined) {
+        if (!adjustableTableSequence) throw error;
+        layout = await tableLayoutOnce(page, tableSequenceLimit);
+      }
     }
     const parts = regions.flatMap(region => region.words?.length ? region.words : [region]);
     return JSON.parse(core.serializeTable(layout, parts.map(part => part.text),
       parts.map(({ bounds }) => [bounds.left, bounds.top, bounds.right, bounds.bottom]), left, top));
   }
 
-  async function tableLayoutOnce(page) {
+  async function tableLayoutOnce(page, sequenceLimit = legacyTableSequence) {
     const input = core.tableInput(page);
     const tensor = new runtime.Tensor("float32", input.data, input.dims);
+    let budget;
     let outputs;
     try {
-      outputs = await table.run({ [table.inputNames[0]]: tensor });
+      const feeds = { [table.inputNames[0]]: tensor };
+      if (adjustableTableSequence) {
+        budget = new runtime.Tensor("int64", BigInt64Array.of(BigInt(sequenceLimit)), [1]);
+        feeds.table_sequence_positions = budget;
+      }
+      outputs = await table.run(feeds);
       const findOutput = size => Object.values(outputs).find(({ dims }) =>
         dims.length === 3 && dims[0] === 1 && dims[2] === size);
       const scores = findOutput(50);
       const points = findOutput(8);
       if (scores?.type !== "float32" || points?.type !== "float32" ||
-          scores.dims[1] !== points.dims[1] || scores.dims[1] < 1 || scores.dims[1] > 512) {
+          scores.dims[1] !== points.dims[1] || scores.dims[1] < 1 ||
+          scores.dims[1] > Math.max(512, sequenceLimit)) {
         throw new Error("Invalid SLANet output shapes");
       }
       return core.decodeTableLayout(page, scores.data, points.data, tableLabels,
-        tableCoordinates === "image");
+        tableCoordinates === "image", sequenceLimit);
     } finally {
       try {
         for (const output of Object.values(outputs ?? {})) output.dispose();
       } finally {
-        tensor.dispose();
+        try {
+          budget?.dispose();
+        } finally {
+          tensor.dispose();
+        }
       }
     }
   }

@@ -84,6 +84,19 @@ pub let table_input_size : Int32 = 488
 pub let table_sequence_limit_error : String = "table model reached its structure token limit"
 
 ///|
+pub let legacy_table_sequence_limit : Int = 501
+
+///|
+/// Interpret the sequence budget advertised by a prepared table model.
+pub fn table_sequence_limit(metadata : String) -> Int {
+  match metadata {
+    "" => legacy_table_sequence_limit
+    "1024" => 1024
+    _ => 0
+  }
+}
+
+///|
 pub fn is_table_alphabet(labels : Array[String]) -> Bool {
   labels.length() == 48 && labels.contains("<td></td>")
 }
@@ -228,11 +241,13 @@ pub fn decode_table(
   width~ : Int32,
   height~ : Int32,
   image_coordinates~ : Bool = false,
+  sequence_limit~ : Int = legacy_table_sequence_limit,
 ) -> TableLayout raise TableDecodeError {
   let classes = alphabet.length() + 2
   let steps = probabilities.length() / classes
-  guard steps > 0 &&
-    steps <= 512 &&
+  guard (sequence_limit == legacy_table_sequence_limit || sequence_limit == 1024) &&
+    steps > 0 &&
+    steps <= sequence_limit.max(512) &&
     probabilities.length() == steps * classes &&
     coordinates.length() == steps * 8 &&
     width > 0 &&
@@ -260,8 +275,7 @@ pub fn decode_table(
     }
   }
   guard ended else {
-    // SLANet exports 501 positions when the autoregressive loop runs out.
-    if steps >= 501 {
+    if steps >= sequence_limit {
       raise InvalidTable(table_sequence_limit_error)
     }
     raise InvalidTable("incomplete table structure")

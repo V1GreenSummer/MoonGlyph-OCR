@@ -7,6 +7,7 @@ pub struct TableEngine {
   priv outputs : Array[String]
   priv alphabet : Array[String]
   priv image_coordinates : Bool
+  priv sequence_limit : Int
 }
 
 ///|
@@ -23,14 +24,12 @@ pub fn TableEngine::open(
   options.set_graph_optimization_level(@session.All)
   let session = @session.Session::create(runtime, options, model_path)
   errdefer (session.close() catch { _ => () })
-  guard session.input_count() == 1 && session.output_count() == 2 else {
-    raise InvalidModel("expected a table model with one input and two outputs")
-  }
   let alphabet = @vision.parse_alphabet(session.custom_metadata("character"))
   guard @vision.is_table_alphabet(alphabet) else {
     raise InvalidModel("expected the SLANet table vocabulary")
   }
-  let image_coordinates = if session.custom_metadata_keys().contains("table_box_coordinates") {
+  let metadata = session.custom_metadata_keys()
+  let image_coordinates = if metadata.contains("table_box_coordinates") {
     match session.custom_metadata("table_box_coordinates") {
       "image" => true
       "square" => false
@@ -39,6 +38,22 @@ pub fn TableEngine::open(
   } else {
     false
   }
+  let sequence_limit = @vision.table_sequence_limit(
+    if metadata.contains("table_sequence_limit") {
+      session.custom_metadata("table_sequence_limit")
+    } else {
+      ""
+    },
+  )
+  guard sequence_limit > 0 else {
+    raise InvalidModel("invalid table sequence limit metadata")
+  }
+  let adjustable = sequence_limit > @vision.legacy_table_sequence_limit
+  guard session.input_count() == (if adjustable { 2 } else { 1 }) &&
+    session.output_count() == 2 &&
+    (!adjustable || session.input_name(1) == "table_sequence_positions") else {
+    raise InvalidModel("unexpected SLANet input or output contract")
+  }
   {
     runtime,
     session,
@@ -46,6 +61,7 @@ pub fn TableEngine::open(
     outputs: [session.output_name(0), session.output_name(1)],
     alphabet,
     image_coordinates,
+    sequence_limit,
   }
 }
 
@@ -82,6 +98,9 @@ fn TableEngine::recognize_page(
         }
         return layout
       }
+      if self.sequence_limit > @vision.legacy_table_sequence_limit {
+        return self.recognize_page_once(image, sequence_limit=self.sequence_limit)
+      }
       raise error
     }
     error => raise error
@@ -92,6 +111,7 @@ fn TableEngine::recognize_page(
 fn TableEngine::recognize_page_once(
   self : TableEngine,
   image : @image.ImageData,
+  sequence_limit~ : Int = @vision.legacy_table_sequence_limit,
 ) -> @vision.TableLayout raise {
   let size = @vision.table_input_size.to_int64()
   let input = @tensor.Tensor::from_f32(
@@ -100,7 +120,13 @@ fn TableEngine::recognize_page_once(
     @vision.table_input(image),
   )
   defer (input.close() catch { _ => () })
-  let outputs = self.session.run([self.input], [input], self.outputs)
+  let outputs = if self.sequence_limit > @vision.legacy_table_sequence_limit {
+    let budget = @tensor.Tensor::from_i64(self.runtime, [1L], [sequence_limit.to_int64()])
+    defer (budget.close() catch { _ => () })
+    self.session.run([self.input, "table_sequence_positions"], [input, budget], self.outputs)
+  } else {
+    self.session.run([self.input], [input], self.outputs)
+  }
   defer (for output in outputs {
     output.close() catch {
       _ => ()
@@ -108,13 +134,14 @@ fn TableEngine::recognize_page_once(
   })
   let first = outputs[0]
   let second = outputs[1]
+  let step_limit = sequence_limit.max(512).to_int64()
   let (coordinates, scores) = match (first.shape(), second.shape()) {
     ([1L, steps, 8L], [1L, same, 50L]) if steps == same &&
       steps > 0L &&
-      steps <= 512L => (first, second)
+      steps <= step_limit => (first, second)
     ([1L, steps, 50L], [1L, same, 8L]) if steps == same &&
       steps > 0L &&
-      steps <= 512L => (second, first)
+      steps <= step_limit => (second, first)
     _ => raise InvalidModel("invalid SLANet output shapes")
   }
   let probabilities = scores.read_f32()
@@ -126,6 +153,7 @@ fn TableEngine::recognize_page_once(
     width=image.width,
     height=image.height,
     image_coordinates=self.image_coordinates,
+    sequence_limit~,
   )
 }
 

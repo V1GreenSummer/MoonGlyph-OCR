@@ -36,7 +36,7 @@ pub fn decode_model_text_view(ArrayView[Float], Int32, Array[String]) -> (String
 
 pub fn decode_page(Bytes) -> @image.ImageData raise
 
-pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32, image_coordinates? : Bool) -> TableLayout raise TableDecodeError
+pub fn decode_table(ArrayView[Float], ArrayView[Float], Array[String], width~ : Int32, height~ : Int32, image_coordinates? : Bool, sequence_limit? : Int32) -> TableLayout raise TableDecodeError
 
 pub fn decode_table_detections(ArrayView[Float], Int32, Int32, profile? : TableDetectorProfile) -> Array[TableDetection]
 
@@ -55,6 +55,8 @@ pub fn is_table_alphabet(Array[String]) -> Bool
 pub fn join_table_segments(TableLayout, TableLayout, Int32) -> TableLayout raise TableDecodeError
 
 pub fn keep_recovered_region(String, Float) -> Bool
+
+pub let legacy_table_sequence_limit : Int32
 
 pub fn[T] line_order_by(Array[T], (T) -> @moonglyph-ocr.Box) -> Array[T]
 
@@ -95,6 +97,8 @@ pub fn table_input(@image.ImageData) -> Array[Float]
 pub let table_input_size : Int32
 
 pub fn table_recovery_splits(@image.ImageData) -> Array[Int32]
+
+pub fn table_sequence_limit(String) -> Int32
 
 pub let table_sequence_limit_error : String
 

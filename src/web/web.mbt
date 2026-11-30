@@ -55,6 +55,12 @@ pub fn table_sequence_limit_error() -> String {
 }
 
 ///|
+#export_name("tableSequenceLimit")
+pub fn table_sequence_limit(metadata : String) -> Int {
+  @vision.table_sequence_limit(metadata)
+}
+
+///|
 #export_name("tableRecoverySplits")
 pub fn table_recovery_splits(page : @image.ImageData) -> FixedArray[Int] {
   FixedArray::from_array(@vision.table_recovery_splits(page))
@@ -146,7 +152,10 @@ pub fn decode_table(
   top : Int32,
 ) -> String {
   serialize_table(
-    decode_table_layout(page, probabilities, coordinates, labels, image_coordinates),
+    decode_table_layout(
+      page, probabilities, coordinates, labels, image_coordinates,
+      @vision.legacy_table_sequence_limit,
+    ),
     texts, boxes, left, top,
   )
 }
@@ -159,6 +168,7 @@ pub fn decode_table_layout(
   coordinates : FloatBuffer,
   labels : Array[String],
   image_coordinates : Bool,
+  sequence_limit : Int,
 ) -> @vision.TableLayout {
   @vision.decode_table(
     borrow_floats(probabilities)[:],
@@ -167,6 +177,7 @@ pub fn decode_table_layout(
     width=page.width,
     height=page.height,
     image_coordinates~,
+    sequence_limit~,
   ) catch {
     @vision.InvalidTable(message) => invalid_table(message)
   }
