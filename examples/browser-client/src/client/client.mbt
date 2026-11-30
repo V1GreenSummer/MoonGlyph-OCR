@@ -200,6 +200,28 @@ pub fn read_pdf_with_progress(
 }
 
 ///|
+#export_name("previewPdf")
+pub fn preview_pdf(
+  engine : @browser.Engine,
+  file : @browser.ImageSource,
+  cancellation : @browser.PdfCancellation,
+  render : (String, @browser.PdfPreview, Int32) -> Unit,
+) -> @js_async.Promise[Unit] {
+  @js_async.Promise::from_async(() => {
+    ignore(engine.recognize_pdf(
+      file,
+      pdf_module_url="./ocr/pdfjs/pdf.mjs",
+      pdf_worker_url="./ocr/pdfjs/pdf.worker.mjs",
+      collect_pages=false,
+      cancellation~,
+      on_page_preview=(page, image, total) => {
+        render(ToJson::to_json(page).stringify(), image, total)
+      },
+    ))
+  })
+}
+
+///|
 #export_name("closeOcr")
 pub fn close_ocr(engine : @browser.Engine) -> @js_async.Promise[Unit] {
   @js_async.Promise::from_async(() => engine.close())

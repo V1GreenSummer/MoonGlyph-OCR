@@ -2,56 +2,205 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MoonBit app using MoonGlyph OCR</title>
-<h1>Read text from a file</h1>
-<form>
-  <label>File <input type="file" name="image" accept="image/*" required></label>
-  <button type="submit">Recognize</button>
-  <button type="button" id="cancel" hidden>Cancel</button>
-</form>
-<p role="status"></p>
-<pre></pre>
+<title>Read text with MoonGlyph OCR</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #172624; background: #f2f5f3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1, h2 { line-height: 1.2; margin: 0; }
+  h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.035em; }
+  h2 { font-size: 1.05rem; }
+  form, section { background: #fff; border: 1px solid #cddbd5; border-radius: .65rem; padding: 1rem; }
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: 1.2rem; }
+  form[data-drag] { outline: 2px solid #176b52; outline-offset: 2px; }
+  label { display: grid; flex: 1 1 22rem; min-width: 0; gap: .3rem; font-weight: 600; }
+  input, button, textarea { font: inherit; }
+  input { max-width: 100%; }
+  button { border: 1px solid #17634d; border-radius: .4rem; padding: .5rem .85rem; font-weight: 600; color: white; background: #17634d; cursor: pointer; }
+  button.secondary { color: #124b3c; background: #fff; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 2px solid #196bd2; outline-offset: 3px; }
+  [role=status] { min-height: 1.55em; margin: .6rem 0 .85rem; color: #39524a; }
+  .results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  section { min-width: 0; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .7rem; }
+  textarea { display: block; width: 100%; min-height: 15rem; resize: vertical; padding: .7rem; color: inherit; border: 1px solid #cddbd5; border-radius: .4rem; }
+  figure { margin: .8rem 0 0; }
+  figcaption { margin-bottom: .3rem; color: #39524a; }
+  .preview { position: relative; width: 100%; overflow: hidden; background: #f2f5f3; }
+  .preview img { display: block; width: 100%; height: auto; }
+  .preview span { position: absolute; border: 1px solid #087659; background: #15b08024; }
+  .preview span:hover { background: #15b08083; }
+  @media (max-width: 44rem) {
+    .results { grid-template-columns: minmax(0, 1fr); }
+    textarea { min-height: 10rem; }
+  }
+</style>
+<main>
+  <h1>Read text with MoonGlyph OCR</h1>
+  <form>
+    <label>Choose a file or drop it here <input type="file" name="image" accept="image/*" required></label>
+    <button type="submit">Recognize</button>
+    <button type="button" class="secondary" id="cancel" hidden>Cancel</button>
+  </form>
+  <p role="status"></p>
+  <div class="results">
+    <section aria-labelledby="text-heading">
+      <div class="section-head">
+        <h2 id="text-heading">Recognized text</h2>
+        <button type="button" class="secondary" id="copy" disabled>Copy text</button>
+      </div>
+      <textarea aria-labelledby="text-heading" readonly></textarea>
+    </section>
+    <section id="source" aria-labelledby="source-heading" hidden>
+      <h2 id="source-heading">Source preview</h2>
+      <div id="previews"></div>
+    </section>
+  </div>
+</main>
 <script type="module">
-  import { openOcr, readFile, readPdfWithProgress } from "./client.mjs";
+  import { openOcr, readFile, previewPdf } from "./client.mjs";
 
   const form = document.querySelector("form");
-  if (form.hasAttribute("data-pdf")) form.elements.image.accept += ",.pdf,application/pdf";
-  const button = form.querySelector("button");
+  const input = form.elements.image;
+  if (form.hasAttribute("data-pdf")) input.accept += ",.pdf,application/pdf";
+  const button = form.querySelector("[type=submit]");
   const status = document.querySelector("[role=status]");
   const cancel = document.querySelector("#cancel");
+  const copy = document.querySelector("#copy");
+  const output = document.querySelector("textarea");
+  const source = document.querySelector("#source");
+  const previews = document.querySelector("#previews");
+  const urls = [];
   let engine;
-  form.addEventListener("submit", async (event) => {
+
+  function clearPreviews() {
+    previews.replaceChildren();
+    for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+    source.hidden = true;
+  }
+  addEventListener("pagehide", event => {
+    if (!event.persisted) clearPreviews();
+  });
+
+  function showPage(file, { page, width, height, regions }) {
+    const figure = document.createElement("figure");
+    if (page !== undefined) {
+      const caption = document.createElement("figcaption");
+      caption.textContent = "Page " + page;
+      figure.append(caption);
+    }
+    const preview = document.createElement("div");
+    preview.className = "preview";
+    const img = document.createElement("img");
+    const url = URL.createObjectURL(file);
+    urls.push(url);
+    img.src = url;
+    img.alt = page === undefined ? "Source image" : "PDF page " + page;
+    img.width = width;
+    img.height = height;
+    img.loading = "lazy";
+    preview.append(img);
+    for (const region of regions) {
+      for (const { text, bounds } of region.words.length ? region.words : [region]) {
+        const highlight = document.createElement("span");
+        highlight.title = text;
+        highlight.setAttribute("aria-hidden", "true");
+        highlight.style.left = bounds.left / width * 100 + "%";
+        highlight.style.top = bounds.top / height * 100 + "%";
+        highlight.style.width = (bounds.right - bounds.left) / width * 100 + "%";
+        highlight.style.height = (bounds.bottom - bounds.top) / height * 100 + "%";
+        preview.append(highlight);
+      }
+    }
+    figure.append(preview);
+    previews.append(figure);
+    source.hidden = false;
+  }
+
+  function appendText(regions) {
+    const text = regions.map(region => region.text).join("\n");
+    if (!text.trim()) return;
+    output.value += (output.value ? "\n\n" : "") + text;
+    copy.disabled = false;
+  }
+
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      status.textContent = "Text copied.";
+    } catch {
+      output.focus();
+      output.select();
+      status.textContent = "Text selected. Use your keyboard to copy.";
+    }
+  });
+
+  form.addEventListener("dragover", event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
-    const file = form.elements.image.files[0];
-    if (!file) return;
+    if (!button.disabled) form.toggleAttribute("data-drag", true);
+  });
+  form.addEventListener("dragleave", event => {
+    if (!form.contains(event.relatedTarget)) form.toggleAttribute("data-drag", false);
+  });
+  form.addEventListener("drop", event => {
+    event.preventDefault();
+    form.toggleAttribute("data-drag", false);
+    if (!button.disabled && event.dataTransfer.files.length === 1) {
+      input.files = event.dataTransfer.files;
+      form.requestSubmit();
+    }
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const file = input.files[0];
+    if (!file || button.disabled) return;
     const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
     if (pdf && !form.hasAttribute("data-pdf")) {
-      status.textContent = "PDF recognition requires the browser package with PDF.js.";
+      status.textContent = "This example needs PDF.js to read PDF files.";
       return;
     }
     const controller = pdf ? new AbortController() : undefined;
     cancel.hidden = !pdf;
     cancel.onclick = () => controller?.abort();
     button.disabled = true;
-    status.textContent = "Recognizing…";
-    const output = document.querySelector("pre");
-    output.textContent = "";
+    input.disabled = true;
+    output.value = "";
+    copy.disabled = true;
+    clearPreviews();
+    status.textContent = engine ? "Recognizing…" : "Loading OCR models…";
     try {
       engine ??= await openOcr("./ocr/browser.mjs");
-      const results = JSON.parse(await (pdf
-        ? readPdfWithProgress(engine, file, controller, (page, total) => {
-            status.textContent = "Recognized " + page + " of " + total + " pages…";
-          })
-        : readFile(engine, file)));
-      output.textContent = JSON.stringify(results, null, 2);
-      const hasText = pdf ? results.some(page => page.regions.length > 0) : results.length > 0;
-      status.textContent = hasText ? "Recognition complete." : "No text found.";
+      status.textContent = "Recognizing…";
+      if (pdf) {
+        await previewPdf(engine, file, controller, (json, preview, total) => {
+          const page = JSON.parse(json);
+          appendText(page.regions);
+          showPage(preview, page);
+          status.textContent = "Recognized " + page.page + " of " + total + " pages…";
+        });
+      } else {
+        const regions = JSON.parse(await readFile(engine, file));
+        appendText(regions);
+        const bitmap = await createImageBitmap(file).catch(() => null);
+        if (bitmap) {
+          const { width, height } = bitmap;
+          bitmap.close();
+          showPage(file, { width, height, regions });
+        }
+      }
+      status.textContent = output.value.trim() ? "Recognition complete." : "No text found.";
     } catch (error) {
       status.textContent = controller?.signal.aborted ? "Recognition cancelled." : error.message ?? String(error);
     } finally {
       cancel.hidden = true;
       cancel.onclick = null;
       button.disabled = false;
+      input.disabled = false;
     }
   });
 </script>
+</html>

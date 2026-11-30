@@ -63,7 +63,19 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
   await page.locator("input[type=file]").setInputFiles(resolve(image));
   await page.getByRole("button", { name: "Recognize" }).click();
   await page.getByRole("status").getByText("Recognition complete.").waitFor();
-  const fromFile = JSON.parse(await page.locator("pre").textContent());
+  const imageText = await page.locator("textarea").inputValue();
+  assert.ok(imageText.includes(expected));
+  assert.equal(await page.locator("figure").count(), 1);
+  assert.ok(await page.locator(".preview span").count());
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async text => { window.copiedText = text; } },
+    });
+  });
+  await page.getByRole("button", { name: "Copy text" }).click();
+  await page.getByRole("status").getByText("Text copied.").waitFor();
+  assert.equal(await page.evaluate(() => window.copiedText), imageText);
   if (recoveryImage) {
     const recovery = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/ocr/browser.mjs");
@@ -165,21 +177,38 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
       assert.deepEqual(table.table.cells.map(cell => cell.text), ["Item", "Price", "Apple", "4.50", "Pear", "6.25"]);
     }
   }
+  if (pdfs.length) {
+    await page.locator("input[type=file]").setInputFiles(resolve(pdfs[0]));
+    await page.evaluate(() => {
+      const previews = document.querySelector("#previews");
+      const observer = new MutationObserver(() => {
+        if (!previews.querySelector("figcaption")) return;
+        observer.disconnect();
+        document.querySelector("#cancel").click();
+      });
+      observer.observe(previews, { childList: true });
+    });
+    await page.getByRole("button", { name: "Recognize" }).click();
+    await page.getByRole("status").getByText("Recognition cancelled.").waitFor();
+    assert.deepEqual(await page.locator("figcaption").allTextContents(), ["Page 1"]);
+    assert.ok((await page.locator("textarea").inputValue()).includes(expected));
+  }
   for (const pdf of pdfs) {
     await page.locator("input[type=file]").setInputFiles(resolve(pdf));
     await page.getByRole("button", { name: "Recognize" }).click();
     await page.waitForFunction(() => !document.querySelector("button[type=submit]").disabled);
     assert.equal(await page.getByRole("status").textContent(), "Recognition complete.");
-    const pages = JSON.parse(await page.locator("pre").textContent());
+    assert.deepEqual(await page.locator("figcaption").allTextContents(), ["Page 1", "Page 2"]);
+    const pages = (await page.locator("textarea").inputValue()).split("\n\n");
     assert.equal(pages.length, 2);
-    for (const [index, page] of pages.entries()) {
-      assert.equal(page.page, index + 1);
-      assert.ok(page.width > 0 && page.height > 0);
-      const line = page.regions.find(region => region.text.includes(expected));
-      assert.ok(line, "expected text on every PDF page");
-      assert.ok(line.bounds.right <= page.width && line.bounds.bottom <= page.height);
-      assert.ok(line.words.length > 0);
+    assert.ok(pages.every(text => text.includes(expected)));
+    for (const figure of await page.locator("figure").all()) {
+      await figure.scrollIntoViewIfNeeded();
+      await figure.locator("img").evaluate(img => img.decode());
+      assert.equal(await figure.locator("img").evaluate(img => Math.max(img.naturalWidth, img.naturalHeight)), 960);
+      assert.ok(await figure.locator(".preview span[title]").count());
     }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   const outputs = await page.evaluate(async (documents) => {
     const { openOcr, readBytes, readUrl, readPdf, readPdfAtSize, closeOcr } = await import("/client.mjs");
@@ -228,8 +257,9 @@ await withBrowser(resolve(modules), browser, routes, async (page) => {
     }
     return results.map(text => JSON.parse(text));
   }, pdfBytes);
-  assert.deepEqual(outputs, [fromFile, fromFile]);
-  const line = fromFile.find(region => region.text.includes(expected));
+  assert.deepEqual(outputs[0], outputs[1]);
+  assert.equal(outputs[0].map(region => region.text).join("\n"), imageText);
+  const line = outputs[0].find(region => region.text.includes(expected));
   assert.ok(line);
   assert.ok(line.bounds.right > line.bounds.left && line.bounds.bottom > line.bounds.top);
   assert.ok(line.words.length > 0);
