@@ -130,6 +130,20 @@ NATIVE=./moonglyph-ocr-linux-x86_64/moonglyph-ocr
 
 复跑时给 `benchmarks/independent_pages.py` 传入 `--xfund-phase 1 --xfund-tilt 3` 或 `--xfund-phase 0 --xfund-tilt -3`，需要安装 Pillow。分别用旧版与新版发行包执行 `--preset form --batch paths.json`，再用 `benchmarks/release_scores.py` 计算字符错误率。斜拍实验使用人工旋转图像，场景和角度明确。
 
+### 渐进式 JPEG 扫描恢复
+
+v0.34.0 遇到渐进式 JPEG 的某段图像数据提前结束时，可用此前完整的扫描解码并继续 OCR。恢复沿用原图尺寸和 EXIF 方向。两版使用相同的 PP-OCRv6 Tiny 模型和 `form` 预设，复跑 XFUND 中文验证集的 25 张奇数页与 25 张偶数页，不重编码原图。
+
+| 指标 | v0.33.0 | v0.34.0 |
+| --- | ---: | ---: |
+| Linux 解码失败，50 页 | 1 | 0 |
+| Linux 整页字符错误率，50 页 | 41.67% | 40.03% |
+| Linux 整页字符错误率，25 页偶数确认集 | 39.37% | 36.49% |
+| Linux 确认集答案字段文字完全正确 | 488 / 898 | 520 / 898 |
+| Linux 确认集答案字段文字正确且位置交并比 ≥ 0.5 | 480 / 898 | 511 / 898 |
+
+文件 `zh_val_42.jpg` 的第五段扫描提前结束，libjpeg-turbo 严格模式也报告相同问题。Linux 由解码报错变为识别出 114 个文字区域，34 个答案字段中 32 个读对，31 个文字和位置均符合标注。其余 49 页的 Linux 输出逐字节相同。Chromium 旧版用浏览器解码该页，字符错误率为 46.36%，使用完整扫描恢复后为 26.62%。修复后的 Linux、Chromium 和 WebKit 在该页的文字、行框和词框一致。发行验收合成一张最后一段扫描提前结束的 JPEG，检查解码尺寸、识别结果和词框。 [XFUND 原图](https://github.com/doc-analysis/XFUND/releases/tag/v1.0) · [发行验收](../tools/check_release.sh)
+
 ## HierText 全量回归
 
 在发行归档中的 CLI 用两种预设跑完全部 1,634 张图。Ocrs 为相同清单和固定模型的存档输出。全量包含工程调优用过的页，按标注数组拼接参考文本。HierText 文档明确指出行列表可能偏离实际阅读顺序。下表按 NFC 和空白归一化，单字符规范化与旧报告有细微差别。 [HierText 标注说明](https://github.com/google-research-datasets/hiertext#annotations)
