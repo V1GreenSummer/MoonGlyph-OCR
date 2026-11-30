@@ -159,6 +159,36 @@ v0.34.0 遇到渐进式 JPEG 的某段图像数据提前结束时，可用此前
 
 用 v0.1.1 复跑文档模式的七张空结果页，默认配置再次返回空结果。启用 `--orientation-model PP-LCNet_x1_0_doc_ori.onnx` 后，三张图输出了文字。三张的整页字符错误率分别为 74.56%、78.45% 和 58.79%，其余四张依然为空。单独设置 `MOONBIT_OCR_STRIP_HEIGHT=0` 使用整图检测，可在五张图上得到文字，其中最低字符错误率为 33.33%。这些数据用于定位失败原因，前表保留默认配置的全量成绩。可用同一批次清单筛出 `regions` 为空的图片，再用上述参数复跑。 [方向模型的获取方法](../tools/fetch_models.mbtx)
 
+### 0.35.0 全量复测
+
+在相同的 1,634 张 HierText 测试图上复跑 v0.35.0 的 Linux 发行包，均使用随包的 PP-OCRv6 Tiny。比较 `--preset document --words` 和额外加上 `--recover-sideways` 的配置。Ocrs 沿用上表的文字和词框存档。词框计分要求词文字完全相同，且边界框交并比至少为 0.5，一对一匹配。
+
+| 指标 | 0.35.0 文档预设 | 0.35.0 开启恢复 | Ocrs 存档 |
+| --- | ---: | ---: | ---: |
+| 无文本输出的图片 | 7 | 1 | 0 |
+| 有标注词、且无任何正确定位词的图片 | 59 | 36 | 82 |
+| 文字和位置均正确的词（共 158,417 个） | 80,582 | 81,504 | 65,863 |
+| 文字和位置均正确的词召回率 | 50.87% | 51.45% | 41.58% |
+| 整页字符错误率 | 64.13% | 63.81% | 69.05% |
+| 单页字符错误率中位数 | 68.51% | 68.34% | 72.48% |
+
+两种 MoonGlyph OCR 配置均完成全部图片，没有解码或推理报错。开启恢复后有 25 张图的结果变化，按该集标注顺序计算，25 张的字符编辑数均下降，共减少 3,019 次编辑。剩余空结果图 `08604d1f619f30d3.jpg` 的标注只有一个低对比度短词。Ocrs 在该图输出六个片段，文字和位置均匹配的词为 0。
+
+以相同顺序准备以下清单。`ocrs.ndjson` 由带 `OCR_BENCH_WORDS=1 OCR_BENCH_LAYOUT=1` 的 Ocrs 运行器输出，包含 `word_regions`。布局评测工具的 `exact_text.moonbit.unmatched_pages` 和 `exact_text.ocrs.unmatched_pages` 按有参考词的图片计数。
+
+```sh
+moon run benchmarks/hiertext_manifest.mbtx test.json /path/to/hiertext/test > cases.json
+jq 'map(.image)' cases.json > paths.json
+"$NATIVE" --preset document --words --batch paths.json > default.ndjson
+"$NATIVE" --preset document --words --recover-sideways --batch paths.json > recover.ndjson
+python3 benchmarks/release_scores.py cases.json default=default.ndjson recover=recover.ndjson ocrs=ocrs.ndjson
+for mode in default recover; do
+  python3 benchmarks/word_layout.py test.json cases.json "$mode.ndjson" ocrs.ndjson "$mode-words"
+  moon run --target native src/cmd/compare -- --layout-resident \
+    "$mode-words/cases.json" "$mode-words/moon.ndjson" "$mode-words/ocrs.ndjson" --exact-text
+done
+```
+
 ### 空结果重试
 
 v0.3.0 提供可选的 `--recover-empty`。快速预设首轮为空时，用分条检测补扫小字。文档预设实际执行分条且首轮为空时，补一次整图检测。重试只保留置信度至少为 0.70 且至少含两个文字字符的结果。网页应用可设置 JavaScript 的 `recoverEmpty: true` 或 MoonBit `Engine::open` 的 `recover_empty=true`。
