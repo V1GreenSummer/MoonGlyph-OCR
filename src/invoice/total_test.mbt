@@ -131,3 +131,48 @@ test "invoice total recovery bounds distant amount matching to the same row" {
     None,
   )
 }
+
+///|
+test "invoice total joins adjacent integer and cents boxes" {
+  let label : @invoice.Line = {
+    text: "合计",
+    bounds: Some(@ocr.Box::new(10, 20, 46, 40)),
+  }
+  let integer : @invoice.Line = {
+    text: "¥12.",
+    bounds: Some(@ocr.Box::new(205, 22, 243, 40)),
+  }
+  let cents : @invoice.Line = {
+    text: "50元",
+    bounds: Some(@ocr.Box::new(248, 23, 275, 40)),
+  }
+  let separated = { ..cents, bounds: Some(@ocr.Box::new(257, 23, 284, 40)), }
+  let other_row = { ..cents, bounds: Some(@ocr.Box::new(248, 32, 275, 50)), }
+  let conflicting = { ..cents, text: "75元", }
+  assert_eq(@invoice.extract_total([cents, label, integer]), Some("12.50"))
+  assert_eq(@invoice.extract_total([label, integer, separated]), None)
+  assert_eq(@invoice.extract_total([label, integer, other_row]), None)
+  assert_eq(@invoice.extract_total([label, integer, cents, conflicting]), None)
+}
+
+///|
+test "invoice total accepts a staggered immediately adjacent amount" {
+  let label : @invoice.Line = {
+    text: "合计",
+    bounds: Some(@ocr.Box::new(10, 20, 46, 40)),
+  }
+  let amount : @invoice.Line = {
+    text: "67.30",
+    bounds: Some(@ocr.Box::new(42, 5, 98, 25)),
+  }
+  let distant = { ..amount, bounds: Some(@ocr.Box::new(69, 5, 125, 25)), }
+  let other_row = { ..amount, bounds: Some(@ocr.Box::new(42, 2, 98, 22)), }
+  let blocker : @invoice.Line = {
+    text: "自费金额",
+    bounds: Some(@ocr.Box::new(41, 19, 78, 40)),
+  }
+  assert_eq(@invoice.extract_total([label, amount]), Some("67.30"))
+  assert_eq(@invoice.extract_total([label, distant]), None)
+  assert_eq(@invoice.extract_total([label, other_row]), None)
+  assert_eq(@invoice.extract_total([label, blocker, amount]), None)
+}

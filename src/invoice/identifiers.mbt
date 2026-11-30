@@ -142,20 +142,17 @@ fn next_label(text : StringView) -> (Int32, Int32, Field)? {
 }
 
 ///|
-fn nearest_value(
+fn right_neighbors(
   lines : Array[Line],
-  index : Int32,
-  decode : (StringView) -> String?,
-  max_gap~ : Double = 8.0,
-) -> String? {
-  guard lines[index].bounds is Some(box) else { return None }
-  let height = box.bottom.to_double() - box.top.to_double()
-  guard height > 0.0 else { return None }
+  box : @ocr.Box,
+  height : Double,
+  max_gap : Double,
+  max_offset : Double,
+) -> Array[(Double, Line)] {
   let center = (box.top.to_double() + box.bottom.to_double()) / 2.0
   let neighbors = []
-  let mut nearest_gap = (max_gap + 1.0) * height
-  for i, line in lines {
-    guard i != index && line.bounds is Some(other) else { continue }
+  for line in lines {
+    guard line.bounds is Some(other) else { continue }
     let other_height = other.bottom.to_double() - other.top.to_double()
     let gap = other.left.to_double() - box.right.to_double()
     let offset = ((other.top.to_double() + other.bottom.to_double()) / 2.0 -
@@ -164,15 +161,34 @@ fn nearest_value(
       -height / 2.0 <= gap &&
       gap <= max_gap * height &&
       other.right > box.right &&
-      offset <= 0.7 * height.min(other_height) {
-      neighbors.push((gap, decode(line.text[:])))
-      nearest_gap = nearest_gap.min(gap)
+      offset <= max_offset * height.min(other_height) {
+      neighbors.push((gap, line))
     }
+  }
+  neighbors
+}
+
+///|
+fn nearest_value(
+  lines : Array[Line],
+  index : Int32,
+  decode : (StringView) -> String?,
+  max_gap~ : Double = 8.0,
+  max_offset~ : Double = 0.7,
+) -> String? {
+  guard lines[index].bounds is Some(box) else { return None }
+  let height = box.bottom.to_double() - box.top.to_double()
+  guard height > 0.0 else { return None }
+  let neighbors = right_neighbors(lines, box, height, max_gap, max_offset)
+  let mut nearest_gap = (max_gap + 1.0) * height
+  for entry in neighbors {
+    nearest_gap = nearest_gap.min(entry.0)
   }
   let mut closest : String?? = None
   for entry in neighbors {
-    let (gap, value) = entry
+    let (gap, line) = entry
     if gap <= nearest_gap + height / 2.0 {
+      let value = decode(line.text[:])
       if closest is Some(previous) && previous != value {
         return None
       }

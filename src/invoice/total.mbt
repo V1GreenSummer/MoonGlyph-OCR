@@ -85,7 +85,63 @@ fn recover_inline_total(suffix : StringView) -> String? {
 }
 
 ///|
-fn total_candidates(lines : Array[Line], recover : Bool) -> Set[String] {
+fn split_decimal_total(lines : Array[Line], box : @ocr.Box) -> String? {
+  let height = box.bottom.to_double() - box.top.to_double()
+  guard height > 0.0 else { return None }
+  let neighbors = right_neighbors(lines, box, height, 11.0, 0.55)
+  neighbors.sort_by((a, b) => a.0.compare(b.0))
+  guard neighbors is [(_, integer_line), (_, fraction_line), ..] &&
+    integer_line.bounds is Some(integer_box) &&
+    fraction_line.bounds is Some(fraction_box) else {
+    return None
+  }
+  let space = fraction_box.left.to_double() - integer_box.right.to_double()
+  let vertical_offset = (fraction_box.top.to_double() +
+    fraction_box.bottom.to_double() -
+    integer_box.top.to_double() -
+    integer_box.bottom.to_double()).abs() /
+    2.0
+  guard space >= 0.0 &&
+    space <= 0.4 * height &&
+    vertical_offset <= 0.35 * height &&
+    integer_line.text[:].has_suffix(".") else {
+    return None
+  }
+  let fraction = fraction_line.text[:]
+  let digits = fraction.strip_suffix("元").unwrap_or(fraction)
+  guard digits.length() == 2 && digits.ascii_digits() else { return None }
+  // An overlapping third fragment makes the decimal boundary ambiguous.
+  if neighbors is [_, _, (next_gap, _), ..] &&
+    next_gap < fraction_box.right.to_double() - box.right.to_double() {
+    return None
+  }
+  complete_amount((integer_line.text + fraction_line.text)[:])
+}
+
+///|
+fn adjacent_total(lines : Array[Line], index : Int32) -> String? {
+  guard lines[index].bounds is Some(box) else { return None }
+  match split_decimal_total(lines, box) {
+    Some(amount) => Some(amount)
+    // A staggered box must still begin directly next to the label.
+    None =>
+      nearest_value(lines, index, complete_amount, max_gap=1.0, max_offset=0.85)
+  }
+}
+
+///|
+priv enum TotalMatching {
+  Direct
+  Recovery
+  AdjacentBoxes
+}
+
+///|
+fn total_candidates(
+  lines : Array[Line],
+  matching : TotalMatching,
+) -> Set[String] {
+  let recover = !(matching is Direct)
   let mut best_priority = 0
   let mut totals : Set[String] = Set([])
   for index, line in lines {
@@ -104,7 +160,13 @@ fn total_candidates(lines : Array[Line], recover : Bool) -> Set[String] {
     }
     let suffix = if recover { suffix.trim_start(chars=":") } else { suffix }
     let suffix = suffix.strip_prefix("(元)").unwrap_or(suffix).trim(chars=":")
-    let value = if suffix.is_empty() {
+    let value = if matching is AdjacentBoxes {
+      if suffix.is_empty() {
+        adjacent_total(lines, index)
+      } else {
+        None
+      }
+    } else if suffix.is_empty() {
       let max_gap = if recover && priority >= 2 { 10.0 } else { 8.0 }
       nearest_value(lines, index, complete_amount, max_gap~)
     } else {
@@ -130,11 +192,12 @@ fn total_candidates(lines : Array[Line], recover : Bool) -> Set[String] {
 /// the same label priority leave the result empty.
 pub fn extract_total(lines : Array[Line]) -> String? {
   let lines = lines.map(line => { ..line, text: compact(line.text), })
-  let direct = total_candidates(lines, false)
-  let totals = if direct.is_empty() {
-    total_candidates(lines, true)
-  } else {
-    direct
+  let mut totals = total_candidates(lines, Direct)
+  if totals.is_empty() {
+    totals = total_candidates(lines, Recovery)
+  }
+  if totals.is_empty() {
+    totals = total_candidates(lines, AdjacentBoxes)
   }
   if totals.length() == 1 {
     totals.iter().next()
