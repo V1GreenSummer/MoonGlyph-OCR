@@ -146,13 +146,14 @@ fn nearest_value(
   lines : Array[Line],
   index : Int32,
   decode : (StringView) -> String?,
+  max_gap~ : Double = 8.0,
 ) -> String? {
   guard lines[index].bounds is Some(box) else { return None }
   let height = box.bottom.to_double() - box.top.to_double()
   guard height > 0.0 else { return None }
   let center = (box.top.to_double() + box.bottom.to_double()) / 2.0
   let neighbors = []
-  let mut nearest_gap = 9.0 * height
+  let mut nearest_gap = (max_gap + 1.0) * height
   for i, line in lines {
     guard i != index && line.bounds is Some(other) else { continue }
     let other_height = other.bottom.to_double() - other.top.to_double()
@@ -161,7 +162,7 @@ fn nearest_value(
     center).abs()
     if other_height > 0.0 &&
       -height / 2.0 <= gap &&
-      gap <= 8.0 * height &&
+      gap <= max_gap * height &&
       other.right > box.right &&
       offset <= 0.7 * height.min(other_height) {
       neighbors.push((gap, decode(line.text[:])))

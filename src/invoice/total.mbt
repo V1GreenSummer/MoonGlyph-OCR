@@ -68,21 +68,50 @@ fn complete_amount(text : StringView) -> String? {
 }
 
 ///|
-/// Extract the printed numeric total on one Chinese invoice or receipt page.
-/// Return a decimal string with two fractional digits. Conflicting totals at
-/// the same label priority leave the result empty.
-pub fn extract_total(lines : Array[Line]) -> String? {
-  let lines = lines.map(line => { ..line, text: compact(line.text) })
+let following_amount_labels : ReadOnlyArray[String] = [
+  "医保余额:", "医保支付额:", "医保支付金额:", "个人支付金额:",
+  "现金支付金额:", "个人自付金额:", "自费金额:", "自付金额:",
+]
+
+///|
+fn recover_inline_total(suffix : StringView) -> String? {
+  for label in following_amount_labels {
+    if suffix.find(label[:]) is Some(end) &&
+      complete_amount(suffix[:end]) is Some(amount) {
+      return Some(amount)
+    }
+  }
+  None
+}
+
+///|
+fn total_candidates(lines : Array[Line], recover : Bool) -> Set[String] {
   let mut best_priority = 0
   let mut totals : Set[String] = Set([])
   for index, line in lines {
-    guard total_label(line.text[:]) is Some((suffix, priority)) &&
-      priority >= best_priority else { continue }
+    let text = line.text[:]
+    let currency_before_label = recover &&
+      (text.has_prefix("¥") || text.has_prefix("￥"))
+    let text = if currency_before_label {
+      text[1:].trim_start(chars=":")
+    } else {
+      text
+    }
+    guard total_label(text) is Some((suffix, priority)) &&
+      priority >= best_priority &&
+      (!currency_before_label || priority >= 2) else {
+      continue
+    }
+    let suffix = if recover { suffix.trim_start(chars=":") } else { suffix }
     let suffix = suffix.strip_prefix("(元)").unwrap_or(suffix).trim(chars=":")
     let value = if suffix.is_empty() {
-      nearest_value(lines, index, complete_amount)
+      let max_gap = if recover && priority >= 2 { 10.0 } else { 8.0 }
+      nearest_value(lines, index, complete_amount, max_gap~)
     } else {
-      complete_amount(suffix)
+      match complete_amount(suffix) {
+        Some(amount) => Some(amount)
+        None => if recover { recover_inline_total(suffix) } else { None }
+      }
     }
     if value is Some(amount) {
       if priority > best_priority {
@@ -92,5 +121,24 @@ pub fn extract_total(lines : Array[Line]) -> String? {
       totals.insert(amount)
     }
   }
-  if totals.length() == 1 { totals.iter().next() } else { None }
+  totals
+}
+
+///|
+/// Extract the printed numeric total on one Chinese invoice or receipt page.
+/// Return a decimal string with two fractional digits. Conflicting totals at
+/// the same label priority leave the result empty.
+pub fn extract_total(lines : Array[Line]) -> String? {
+  let lines = lines.map(line => { ..line, text: compact(line.text), })
+  let direct = total_candidates(lines, false)
+  let totals = if direct.is_empty() {
+    total_candidates(lines, true)
+  } else {
+    direct
+  }
+  if totals.length() == 1 {
+    totals.iter().next()
+  } else {
+    None
+  }
 }
