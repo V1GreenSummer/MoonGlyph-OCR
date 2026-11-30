@@ -184,6 +184,24 @@ MOONBIT_OCR_WEB_MEASURE_PSS=1 MOONBIT_OCR_PDF_COMPARE_STREAM=1 MOONBIT_OCR_PDF_P
   "$BASELINE_SITE" "$CANDIDATE_SITE" .assets/pdf-real/scans.pdf 2 document 2400
 ```
 
+### 逐页错误处理
+
+JavaScript 的 `onPageError(page, error, total)` 与 MoonBit 的 `on_page_error=(page, message, total) => ...` 支持在单页失败后继续处理。页码沿用原始 PDF 页码，`total` 是本次选中的页数。回调结束后再处理下一页。收集模式返回成功页，流式模式用 `onPage` 或 `on_page` 交付成功页。两个随包示例都会显示坏页的页码，并保留已生成的预览和可复制文字。
+
+设置这项回调由调用方选择。PDF 无法打开、页码范围错误、回调异常和取消仍会中止请求。原有调用也可以继续按默认方式在遇到坏页时结束。 [浏览器发行验收](../tools/smoke_release.mjs)
+
+```javascript
+const pages = await ocr.recognizePdf(pdfFile, {
+  pdfModuleUrl: "/ocr/pdfjs/pdf.mjs",
+  pdfWorkerUrl: "/ocr/pdfjs/pdf.worker.mjs",
+  onPageError(page, error, total) {
+    failedPages.push({ page, total, message: error.message });
+  },
+});
+```
+
+发行测试生成一份三页扫描 PDF，中间页的页树对象损坏。严格模式报告第 2 页出错，逐页恢复模式交付第 1 页和第 3 页的文字与预览。测试也验证错误回调可以取消识别。
+
 ## 英文手写体
 
 从 IAM-line 的 `test` split 前 96 行按固定步幅 4 取 24 张手写行，共 1,341 个参考字符。字符错误率是字符增、删、改次数之和除以参考字符总数，保留大小写和标点，统一 Unicode 和空白。该小样本衡量行图转录。整页手稿和中文手写的实测见下文。 [IAM 原始数据](https://fki.tic.heia-fr.ch/databases/iam-handwriting-database) · [IAM-line 固定修订](https://huggingface.co/datasets/Teklia/IAM-line/tree/fbdad97500ce54635c0d1ba306bf535cb40656cf)
