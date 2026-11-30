@@ -5,10 +5,49 @@ import { createOcr } from "./ocr.mjs";
 runtime.env.wasm.numThreads = 1;
 let engine;
 
+let jpegDecoder;
+
+function loadJpegDecoder() {
+  jpegDecoder ??= fetch(new URL("./jpeg-decode.wasm", import.meta.url)).then(async response => {
+    if (!response.ok) return null;
+    return WebAssembly.compile(await response.arrayBuffer());
+  }).catch(() => null);
+  return jpegDecoder;
+}
+
+function decodeJpeg(module, encoded) {
+  let memory;
+  let image;
+  let failure;
+  const instance = new WebAssembly.Instance(module, {
+    jpeg: {
+      fill(pointer, length) {
+        new Uint8Array(memory.buffer, pointer, length).set(encoded);
+      },
+      consume(pointer, width, height) {
+        const data = new Uint8Array(memory.buffer, pointer, width * height * 4).slice();
+        image = core.rgbaPage(data, width, height);
+      },
+      reject(pointer, length) {
+        const text = new Uint8Array(memory.buffer, pointer, length);
+        failure = new TextDecoder().decode(text);
+      },
+    },
+  });
+  memory = instance.exports.memory;
+  instance.exports.decode(encoded.length);
+  if (failure !== undefined) throw new Error(failure);
+  return image;
+}
+
 const browserCore = {
   ...core,
   async decodePage(encoded) {
     try {
+      if (core.isProgressiveJpeg(encoded)) {
+        const module = await loadJpegDecoder();
+        if (module) return decodeJpeg(module, encoded);
+      }
       return core.decodePage(encoded);
     } catch (error) {
       if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function" ||

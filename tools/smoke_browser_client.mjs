@@ -42,7 +42,7 @@ if (pdfs.length || tablePdf || autoTablePdf) {
   }
 }
 for (const asset of [
-  "browser.mjs", "ocr-worker.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
+  "browser.mjs", "ocr-worker.mjs", "vision.mjs", "jpeg-decode.wasm", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
   "models/PP-OCRv6_det_tiny.ort", "models/PP-OCRv6_rec_tiny.ort",
 ]) {

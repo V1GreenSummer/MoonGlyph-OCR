@@ -56,6 +56,8 @@ pub fn enlarge_empty_page(@image.ImageData, Int32) -> @image.ImageData?
 
 pub fn halve_bounds(@moonglyph-ocr.Box) -> @moonglyph-ocr.Box
 
+pub fn is_progressive_jpeg(Bytes) -> Bool
+
 pub fn is_table_alphabet(Array[String]) -> Bool
 
 pub fn is_uniform_page(@image.ImageData) -> Bool

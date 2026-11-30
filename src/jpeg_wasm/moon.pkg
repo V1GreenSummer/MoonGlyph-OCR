@@ -1,0 +1,14 @@
+import {
+  "V1GreenSummer/moonglyph-ocr/vision",
+  "moonbitlang/core/encoding/utf8",
+}
+
+pkgtype(kind: "foreign_library")
+supported_targets = "wasm"
+options(
+  "link": {
+    "wasm": {
+      "export-memory-name": "memory",
+    },
+  },
+)

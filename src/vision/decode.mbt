@@ -94,6 +94,18 @@ fn png_size(bytes : Bytes, offset : Int32) -> (Int64, Int64)? {
 
 ///|
 fn jpeg_size(bytes : Bytes) -> (Int64, Int64)? {
+  jpeg_frame(bytes).map(frame => (frame.1, frame.2))
+}
+
+///|
+/// Check the frame marker before choosing the browser's progressive JPEG path.
+pub fn is_progressive_jpeg(bytes : Bytes) -> Bool {
+  bytes.length() >= 4 && bytes[:2] == b"\xff\xd8"[:] &&
+  jpeg_frame(bytes) is Some((0xc2, _, _))
+}
+
+///|
+fn jpeg_frame(bytes : Bytes) -> (Int32, Int64, Int64)? {
   let mut offset = 2
   while offset < bytes.length() && bytes[offset] == 0xff {
     while offset < bytes.length() && bytes[offset] == 0xff {
@@ -121,7 +133,7 @@ fn jpeg_size(bytes : Bytes) -> (Int64, Int64)? {
       marker != 0xcc &&
       length >= 7 {
       return Some(
-        (read_be(bytes, offset + 5, 2), read_be(bytes, offset + 3, 2)),
+        (marker, read_be(bytes, offset + 5, 2), read_be(bytes, offset + 3, 2)),
       )
     }
     offset += length

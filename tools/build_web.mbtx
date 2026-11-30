@@ -71,8 +71,21 @@ async fn main {
       accepted_exit_code=code => code == 0,
     ),
   )
+  ignore(
+    @process.run(
+      "moon",
+      [
+        "build", "src/jpeg_wasm", "--target", "wasm", "--release", "--deny-warn",
+        "--target-dir", stage + "/target",
+      ],
+      stdout=Inherit,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    ),
+  )
   let files = [
     (stage + "/target/js/release/build/web/web.js", "vision.mjs"),
+    (stage + "/target/wasm/release/build/jpeg_wasm/jpeg_wasm.wasm", "jpeg-decode.wasm"),
     ("web/browser.mjs", "browser.mjs"),
     ("web/ocr-worker.mjs", "ocr-worker.mjs"),
     ("web/ocr.mjs", "ocr.mjs"),

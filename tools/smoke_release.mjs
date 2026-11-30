@@ -9,7 +9,7 @@ if (!expected) {
 const bundle = resolve(bundlePath);
 const routes = new Map([["/", join(bundle, "index.html")]]);
 for (const name of [
-  "demo.mjs", "browser.mjs", "ocr-worker.mjs", "vision.mjs", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
+  "demo.mjs", "browser.mjs", "ocr-worker.mjs", "vision.mjs", "jpeg-decode.wasm", "ocr.mjs", "onnx-metadata.mjs", "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
   "models/PP-OCRv6_det_tiny.ort", "models/PP-OCRv6_rec_tiny.ort",
 ]) {
@@ -28,6 +28,7 @@ if (lineFixtures) {
     routes.set("/" + name, resolve(lineFixtures, name));
   }
 }
+let jpegDecoderLoaded = false;
 await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const externalRequests = [];
   const origin = new URL(page.url()).origin;
@@ -71,12 +72,21 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
       const { width, height } = core.decodePage(bytes);
       const engine = await createBrowserOcr({ words: true });
       try {
-        return { width, height, regions: await engine.recognize(url) };
+        const regions = await engine.recognize(url);
+        let rejected;
+        try {
+          await engine.recognize(bytes.subarray(0, -2));
+        } catch (error) {
+          rejected = error.message;
+        }
+        return { width, height, regions, rejected };
       } finally {
         await engine.close();
       }
     });
+    assert.equal(jpegDecoderLoaded, true);
     assert.deepEqual([jpeg.width, jpeg.height], [700, 180]);
+    assert.match(jpeg.rejected, /unexpected end of JPEG data/);
     assert.ok(jpeg.regions.some(region => region.text === expected && region.words.length > 0));
     const results = await page.evaluate(async () => {
       const { createBrowserOcr } = await import("/browser.mjs");
@@ -363,4 +373,6 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.ok((await page.locator("textarea").inputValue()).trim().length > 0);
   }
   assert.deepEqual(externalRequests, []);
+}, path => {
+  if (path === "/jpeg-decode.wasm") jpegDecoderLoaded = true;
 });

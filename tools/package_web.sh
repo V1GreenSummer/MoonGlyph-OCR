@@ -29,7 +29,7 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 bundle=$stage/bundle
 mkdir -m 755 -- "$bundle" "$bundle/models"
-for name in browser.mjs ocr-worker.mjs vision.mjs ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
+for name in browser.mjs ocr-worker.mjs vision.mjs jpeg-decode.wasm ocr.mjs onnx-metadata.mjs ort.wasm.min.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
   if [ ! -s "$build/$name" ]; then
     echo "Incomplete web build: $build/$name" >&2
     exit 2

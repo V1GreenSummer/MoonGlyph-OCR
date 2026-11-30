@@ -681,6 +681,12 @@ pub fn line_order(boxes : FixedArray[FixedArray[Int32]]) -> FixedArray[Int32] {
 }
 
 ///|
+#export_name("isProgressiveJpeg")
+pub fn is_progressive_jpeg(encoded : Bytes) -> Bool {
+  @vision.is_progressive_jpeg(encoded)
+}
+
+///|
 #export_name("allowJpegRetry")
 pub fn allow_jpeg_retry(encoded : Bytes) -> Bool {
   @vision.allow_jpeg_retry(encoded) catch {
