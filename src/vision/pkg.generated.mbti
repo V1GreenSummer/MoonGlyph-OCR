@@ -58,6 +58,8 @@ pub fn halve_bounds(@moonglyph-ocr.Box) -> @moonglyph-ocr.Box
 
 pub fn is_table_alphabet(Array[String]) -> Bool
 
+pub fn is_uniform_page(@image.ImageData) -> Bool
+
 pub fn join_table_segments(TableLayout, TableLayout, Int32) -> TableLayout raise TableDecodeError
 
 pub fn keep_recovered_region(String, Float) -> Bool

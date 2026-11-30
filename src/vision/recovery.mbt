@@ -24,10 +24,11 @@ pub fn enlarge_empty_page(
   page : @image.ImageData,
   detector_limit : Int32,
 ) -> @image.ImageData? {
-  guard page.width.max(page.height) <= detector_limit / 2 else { return None }
-  Some(@image.resize(page, page.width * 2, page.height * 2, Bicubic)) catch {
-    _ => None
+  guard page.width > 0 && page.height > 0 &&
+    page.width.max(page.height) <= detector_limit / 2 else {
+    return None
   }
+  Some(double_bicubic(page))
 }
 
 ///|

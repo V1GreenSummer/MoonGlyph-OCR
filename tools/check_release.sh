@@ -154,6 +154,8 @@ ImageDraw.Draw(two_tables).text((45, 600), "Appendix: Remaining Inventory", font
 two_tables.save(output / "two-tables.png")
 Image.init()
 image.save(output / "image-only.pdf", save_all=True, append_images=[image])
+blank_page = Image.new("RGB", image.size, "white")
+image.save(output / "blank-page-check.pdf", save_all=True, append_images=[blank_page, image])
 jpeg = BytesIO()
 image.save(jpeg, format="JPEG")
 
@@ -451,6 +453,18 @@ for result in (image, pdf, picodet_pdf):
         assert [cell["text"] for cell in table["table"]["cells"]] == ["Item", "Price", "Apple", "4.50", "Pear", "6.25"]
     assert result["tables"][0]["bounds"]["bottom"] < result["tables"][1]["bounds"]["top"]
 PY
+"$native/moonglyph-ocr" "$output/blank-page-check.pdf" \
+  --pdf-raster-long-edge 896 --recover-sideways --words > "$output/blank-page-check.json"
+python - "$output/blank-page-check.json" <<'PYVERIFY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    pages = json.load(source)["pages"]
+assert [page["page"] for page in pages] == [1, 2, 3]
+assert pages[1]["regions"] == []
+assert all(any(r["text"] == "Open text 2026" for r in page["regions"]) for page in (pages[0], pages[2]))
+PYVERIFY
 "$native/moonglyph-ocr" "$output/image-only.pdf" --words >"$output/pdf.json"
 "$native/moonglyph-ocr" --words <"$output/image-only.pdf" >"$output/pdf-stdin.json"
 cmp "$output/pdf.json" "$output/pdf-stdin.json"

@@ -61,3 +61,28 @@ test "empty small-page enlargement has an exact two-to-one mapping" {
   let bounds = @vision.halve_bounds(@ocr.Box::new(1, 1, 3, 3))
   assert_eq((bounds.left, bounds.top, bounds.right, bounds.bottom), (0, 0, 2, 2))
 }
+
+///|
+test "streamed bicubic rows match the general resizer including alpha and edges" {
+  for (width, height) in [(1, 1), (1, 9), (9, 1), (2, 3), (17, 11), (63, 79)] {
+    let image : @image.ImageData = {
+      width,
+      height,
+      data: Bytes::makei(width * height * 4, i => ((i * 73) ^ (i / 11) ^ (i / 4)).to_byte()),
+    }
+    let reference = @image.resize(image, width * 2, height * 2, Bicubic)
+    guard @vision.enlarge_empty_page(image, 2048) is Some(result) else { fail("expected doubled raster") }
+    assert_eq(result.data, reference.data)
+  }
+}
+
+///|
+test "empty page checks include transparency and the last visible pixel" {
+  fn page(data : Bytes) -> @image.ImageData {
+    { width: data.length() / 4, height: 1, data }
+  }
+  assert_true(@vision.is_uniform_page(page(b"\x01\x02\x03\xff\x01\x02\x03\xff")))
+  assert_true(@vision.is_uniform_page(page(b"\x01\x02\x03\x00\xff\xfe\xfd\x00")))
+  assert_false(@vision.is_uniform_page(page(b"\x01\x02\x03\x00\xff\xfe\xfd\x01")))
+  assert_false(@vision.is_uniform_page(page(b"\x01\x02\x03\xff\x01\x02\x00\xff")))
+}

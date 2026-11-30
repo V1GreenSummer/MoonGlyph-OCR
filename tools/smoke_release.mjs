@@ -22,6 +22,7 @@ if (pdf) {
   }
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
+if (pdf && lineFixtures) routes.set("/blank-page-check.pdf", resolve(lineFixtures, "blank-page-check.pdf"));
 if (lineFixtures) {
   for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-line-sideways.png", "recovery-blank.png", "recovery-sideways.png", "recovery-sideways-stamp.png", "recovery-sideways-large.png", "recovery-tiny.png"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
@@ -141,6 +142,22 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         assert.ok(b.bottom - b.top > b.right - b.left);
       }
     }
+  }
+  if (pdf && lineFixtures) {
+    const pages = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const engine = await createBrowserOcr({ preset: "document", recoverSideways: true });
+      try {
+        return await engine.recognizePdf("/blank-page-check.pdf", {
+          pdfModuleUrl: "/pdfjs/pdf.mjs", pdfWorkerUrl: "/pdfjs/pdf.worker.mjs", rasterLongEdge: 896,
+        });
+      } finally {
+        await engine.close();
+      }
+    });
+    assert.deepEqual(pages.map(page => page.page), [1, 2, 3]);
+    assert.deepEqual(pages[1].regions, []);
+    assert.ok([pages[0], pages[2]].every(page => page.regions.some(region => region.text === expected)));
   }
   if (pdf) {
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));

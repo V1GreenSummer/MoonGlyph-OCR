@@ -1,4 +1,27 @@
 ///|
+/// A uniformly colored or fully transparent raster contains no text.
+pub fn is_uniform_page(page : @image.ImageData) -> Bool {
+  let samples = page.data
+  guard samples.length() >= 4 else { return false }
+  let alpha = samples[3]
+  if alpha == b'\x00' {
+    for pixel in 1..<(samples.length() / 4) {
+      if samples[pixel * 4 + 3] != b'\x00' { return false }
+    }
+    return true
+  }
+  let (red, green, blue) = (samples[0], samples[1], samples[2])
+  for pixel in 1..<(samples.length() / 4) {
+    let offset = pixel * 4
+    if samples[offset] != red || samples[offset + 1] != green ||
+      samples[offset + 2] != blue || samples[offset + 3] != alpha {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Convert a region into a planar BGR image with half-pixel bilinear sampling.
 pub fn planar_bgr(
   image : @image.ImageData,

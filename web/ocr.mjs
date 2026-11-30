@@ -525,6 +525,7 @@ export async function createOcr({
         source = core.cropTableRegion(source, ...coordinates);
       }
       if (tableRequest) return recognizeTablePage(source, coordinates);
+      if (core.isUniformPage(source)) return [];
       const correction = orientation === undefined ? rotation : await classifyPage(source);
       const regions = await recognizeRotatedPage(source, correction);
       if (!retryEmpty || (regions.length && !recoverSideways) || orientation !== undefined ||

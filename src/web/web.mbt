@@ -385,6 +385,12 @@ pub fn empty_detection_retry(
 }
 
 ///|
+#export_name("isUniformPage")
+pub fn is_uniform_page(page : @image.ImageData) -> Bool {
+  @vision.is_uniform_page(page)
+}
+
+///|
 #export_name("enlargeEmptyPage")
 pub fn enlarge_empty_page(page : @image.ImageData, limit : Int32) -> @image.ImageData {
   @vision.enlarge_empty_page(page, limit).unwrap_or(page)

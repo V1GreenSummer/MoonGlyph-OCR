@@ -277,6 +277,7 @@ fn Engine::recognize_source(
   stage : (String) -> Unit,
   table_request~ : Bool = false,
 ) -> Array[TextRegion] raise {
+  if !table_request && @vision.is_uniform_page(image) { return [] }
   let split_form_fields = !table_request
   let correction = if self.orientation is Some(classifier) {
     let correction = self.classify_orientation(classifier, image)
