@@ -80,6 +80,24 @@ pub fn crop_table_segments(page : @image.ImageData, split : Int) -> FixedArray[@
 }
 
 ///|
+#export_name("stretchTableForRecovery")
+pub fn stretch_table_for_recovery(page : @image.ImageData) -> @image.ImageData {
+  @vision.stretch_table_for_recovery(page).unwrap_or(page)
+}
+
+///|
+#export_name("restoreStretchedTable")
+pub fn restore_stretched_table(
+  layout : @vision.TableLayout,
+  page : @image.ImageData,
+  stretched : @image.ImageData,
+) -> @vision.TableLayout {
+  layout.restore_stretched_table(page.height, stretched.height) catch {
+    @vision.InvalidTable(message) => invalid_table(message)
+  }
+}
+
+///|
 #export_name("joinTableSegments")
 pub fn join_table_segments(
   upper : @vision.TableLayout,

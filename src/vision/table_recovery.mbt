@@ -117,3 +117,44 @@ pub fn join_table_segments(
   }
   { rows: upper.rows + lower.rows, columns: upper.columns, cells, }
 }
+
+///|
+/// Expand the vertical direction of a wide table for one final structure pass.
+pub fn stretch_table_for_recovery(image : @image.ImageData) -> @image.ImageData? {
+  let height = image.height * 9 / 5
+  if image.width < image.height * 2 || height <= image.height {
+    return None
+  }
+  check_raster_size(image.width.to_int64(), height.to_int64()) catch {
+    _ => return None
+  }
+  Some(resize_table_rgba(image, image.width, height))
+}
+
+///|
+/// Accept a dense recovery candidate and map its bounds to the source image.
+pub fn TableLayout::restore_stretched_table(
+  self : TableLayout,
+  source_height : Int,
+  stretch_height : Int,
+) -> TableLayout raise TableDecodeError {
+  // The previous pass filled 1,024 positions. A tiny grid after stretching is
+  // unreliable evidence that the original dense table was recovered.
+  guard self.cells.length() >= 256 && source_height > 0 && stretch_height > source_height else {
+    raise InvalidTable("insufficient structure in the stretched table")
+  }
+  let source = source_height.to_int64()
+  let stretched = stretch_height.to_int64()
+  {
+    ..self,
+    cells: self.cells.map(cell => {
+      ..cell,
+      bounds: cell.bounds.map(bounds => @ocr.Box::new(
+        bounds.left,
+        (bounds.top.to_int64() * source / stretched).to_int(),
+        bounds.right,
+        ((bounds.bottom.to_int64() * source + stretched - 1L) / stretched).to_int(),
+      )),
+    }),
+  }
+}

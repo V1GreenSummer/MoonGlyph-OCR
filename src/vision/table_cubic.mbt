@@ -119,8 +119,15 @@ pub fn TableLayout::prepare_text_image(
     return (image, 1)
   }
   let scale = (1920 / long_edge).min(3)
-  let width = image.width * scale
-  let height = image.height * scale
+  (resize_table_rgba(image, image.width * scale, image.height * scale), scale)
+}
+
+///|
+fn resize_table_rgba(
+  image : @image.ImageData,
+  width : Int,
+  height : Int,
+) -> @image.ImageData {
   let data = FixedArray::make(width * height * 4, b'\xff')
   for_each_cubic_rgb_row(image, width, height, (y, row) => {
     for x in 0..<width {
@@ -130,7 +137,7 @@ pub fn TableLayout::prepare_text_image(
       }
     }
   })
-  ({ width, height, data: Bytes::from_array(data), }, scale)
+  { width, height, data: Bytes::from_array(data) }
 }
 
 ///|

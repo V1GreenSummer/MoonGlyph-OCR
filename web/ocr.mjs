@@ -240,7 +240,20 @@ export async function createOcr({
       }
       if (layout === undefined) {
         if (!adjustableTableSequence) throw error;
-        layout = await tableLayoutOnce(page, tableSequenceLimit);
+        try {
+          layout = await tableLayoutOnce(page, tableSequenceLimit);
+        } catch (failure) {
+          if (failure.name !== "TableDecodeError" ||
+              failure.message !== core.tableSequenceLimitError()) throw failure;
+          const stretched = core.stretchTableForRecovery(page);
+          if (stretched === page) throw failure;
+          try {
+            layout = core.restoreStretchedTable(await tableLayoutOnce(stretched, tableSequenceLimit), page, stretched);
+          } catch (retryFailure) {
+            if (retryFailure.name === "TableDecodeError") throw failure;
+            throw retryFailure;
+          }
+        }
       }
     }
     const { page: textPage, scale } = core.prepareTableTextImage(layout, page);

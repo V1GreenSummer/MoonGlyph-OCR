@@ -99,7 +99,22 @@ fn TableEngine::recognize_page(
         return layout
       }
       if self.sequence_limit > @vision.legacy_table_sequence_limit {
-        return self.recognize_page_once(image, sequence_limit=self.sequence_limit)
+        return self.recognize_page_once(image, sequence_limit=self.sequence_limit) catch {
+          @vision.InvalidTable(message) as failure if message == @vision.table_sequence_limit_error => {
+            guard @vision.stretch_table_for_recovery(image) is Some(stretched) else {
+              raise failure
+            }
+            try {
+              self
+              .recognize_page_once(stretched, sequence_limit=self.sequence_limit)
+              .restore_stretched_table(image.height, stretched.height)
+            } catch {
+              @vision.InvalidTable(_) => raise failure
+              other => raise other
+            }
+          }
+          other => raise other
+        }
       }
       raise error
     }

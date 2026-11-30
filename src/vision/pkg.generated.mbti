@@ -84,6 +84,8 @@ pub fn[T] row_order_with_slope_by(Array[T], (T) -> @moonglyph-ocr.Box, (T) -> Fl
 
 pub fn[T] sectioned_order_by(Array[T], (T) -> @moonglyph-ocr.Box, text? : (T) -> String, baseline_slope? : (T) -> Float) -> Array[T]
 
+pub fn stretch_table_for_recovery(@image.ImageData) -> @image.ImageData?
+
 pub fn table_detection_input(@image.ImageData, MutArrayView[Float], profile? : TableDetectorProfile) -> Unit
 
 pub fn table_detection_scale(Int32, Int32, profile? : TableDetectorProfile) -> Array[Float]
@@ -205,6 +207,7 @@ pub struct TableLayout {
   cells : Array[TableCell]
 }
 pub fn TableLayout::prepare_text_image(Self, @image.ImageData) -> (@image.ImageData, Int32)
+pub fn TableLayout::restore_stretched_table(Self, Int32, Int32) -> Self raise TableDecodeError
 pub fn TableLayout::to_json(Self) -> @json.Json
 pub fn TableLayout::translate(Self, Int32, Int32) -> Self
 pub fn TableLayout::with_text(Self, Array[(String, @moonglyph-ocr.Box)]) -> Self
