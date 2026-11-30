@@ -67,7 +67,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.35.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.35.0)
+在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.36.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.36.0)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
@@ -115,7 +115,7 @@ await engine.close();
 
 `imageFile` 和 `pdfFile` 可以来自文件选择器，也可以传入字节或 URL。启用网页 PDF 功能时，同源部署同一版本的 PDF.js `pdf.mjs` 和 `pdf.worker.mjs`。仓库使用 `pdfjs-dist@6.5.438` 验证。 [PDF.js 文档](https://mozilla.github.io/pdf.js/examples/)
 
-识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。 [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
+识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。使用 `onPageError` 或 MoonBit 的 `on_page_error` 可以记录坏页并继续处理后续页。 [逐页错误处理](benchmarks/DOCUMENTS.md#逐页错误处理) · [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
 
 给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。 [使用条件与混合 PDF 实测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
 

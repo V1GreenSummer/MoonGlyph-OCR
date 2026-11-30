@@ -7,5 +7,5 @@ preferred_target = "js"
 source = "src"
 
 import {
-  "V1GreenSummer/moonglyph-ocr@0.35.0",
+  "V1GreenSummer/moonglyph-ocr@0.36.0",
 }
