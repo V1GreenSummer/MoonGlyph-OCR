@@ -287,6 +287,48 @@ python3 benchmarks/handwriting_pages.py score .assets/bentham/pages.json bentham
 
 若要复跑对照，把 `score` 的第二个参数换成默认 Tiny 等配置各自的批输出，或者先运行脚本的 `ocrs` 和 `tesseract` 子命令。表中的裁图结果对应默认 Tiny 检测器搭配 Small 识别器。
 
+### 检测输入尺寸与 CPU 线程
+
+固定 PP-OCRv6 Small 检测器和识别器，在同一批 50 页上改变检测器内部的输入长边。源图和坐标尺寸始终是长边 2,400 像素。识别器也从原图采样。
+
+| 检测输入长边 | 匹配行数 | 字符覆盖率 | 定位后字符错误率 |
+| --- | ---: | ---: | ---: |
+| 1,792（文档预设默认值） | 963 / 1,332 | 66.09% | 70.60% |
+| 1,280 | 989 / 1,332 | 68.83% | 66.97% |
+| 1,024 | 989 / 1,332 | 70.17% | 66.53% |
+| 896 | 993 / 1,332 | 71.81% | 66.35% |
+
+两个原始子集上，896 像素分别从 227 增至 239 条、从 736 增至 754 条。固定抽查六页，使用 896 像素的 MoonBit 浏览器组件与 Linux 输出的文字和行框逐页一致。
+
+另固定 1,792 像素，在同一台 Intel Core Ultra 9 285K 的四个性能核范围内，交替各运行三次六页批处理。计时包含初始化、PNG 解码、识别和 JSON 输出，开启了词框。三种线程数下，文字、行框及词框均逐页一致。
+
+| Linux OCR 线程 | 整批耗时中位数 | 用户态 CPU 时间中位数 | 进程峰值 RSS 中位数 |
+| --- | ---: | ---: | ---: |
+| 1 | 39.35 秒 | 38.86 秒 | 413.6 MiB |
+| 2 | 21.62 秒 | 45.18 秒 | 413.9 MiB |
+| 4 | 15.99 秒 | 60.54 秒 | 414.3 MiB |
+
+四线程三次耗时为 15.35、51.73 和 15.99 秒。Linux CLI 的 `--ocr-threads` 设置文字检测、文字识别及可选方向模型的算子内线程数。 [ONNX Runtime 线程说明](https://onnxruntime.ai/docs/performance/tune-performance/threading.html)
+
+```sh
+./moonglyph-ocr --preset document --detector-model PP-OCRv6_det_small.onnx \
+  --recognizer-model PP-OCRv6_rec_small.onnx --detector-limit 896 --ocr-threads 4 --words manuscript.jpg
+```
+
+浏览器 JavaScript 对应 `detectorLimit`。MoonBit 应用可在初始化组件时设置同一尺寸。
+
+```moonbit
+let engine = @browser.Engine::open(
+  "/ocr/browser.mjs",
+  preset=Document,
+  detector_url="/ocr/models/PP-OCRv6_det_small.onnx",
+  recognizer_url="/ocr/models/PP-OCRv6_rec_small.onnx",
+  detector_limit=896,
+)
+```
+
+复跑全量时用上节的 `page-paths.json` 和 `handwriting_pages.py score`。六页耗时用 `pages.json` 的第 1、6、11、13、25、37 条记录生成批文件，依次改变两个命令行选项。
+
 ## 中文手写体
 
 从 CASIA-HWDB2-line 的固定版测试集取八段，每段 16 行。起点为第 512 条记录（从零计数），段间步长 1,280。共 128 张行图、3,253 个参考字符。字符错误率按 Unicode NFC 统一并去除空白，保留标点。MoonGlyph OCR v0.4.0 的两组使用相同的 Tiny 检测器和 `document` 预设，仅切换识别器。Tesseract 5.5.5 使用 `tessdata_fast` 4.1.0 的简体中文权重和单行模式 `--psm 7`。 [CASIA 原始数据说明](https://nlpr.ia.ac.cn/databases/handwriting/home.html) · [行图数据](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line) · [Tesseract 中文权重](https://github.com/tesseract-ocr/tessdata_fast/blob/4.1.0/chi_sim.traineddata)
