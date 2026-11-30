@@ -338,8 +338,10 @@ fn Engine::recognize_page(
   let regions = self.recognize_detection(
     image, detector_limit, tile_size, self.strip_height, false, stage,
   )
-  if self.recover_empty && regions.is_empty() &&
-    @vision.empty_detection_retry(
+  if !self.recover_empty || !regions.is_empty() {
+    return regions
+  }
+  let retried = if @vision.empty_detection_retry(
       detector_limit, self.strip_height.unwrap_or(0), image.height, tile_size.unwrap_or(0),
     ) is Some((limit, strip)) {
     stage("empty detection retry")
@@ -347,6 +349,15 @@ fn Engine::recognize_page(
   } else {
     regions
   }
+  if self.line_layout && retried.is_empty() {
+    stage("line recognition retry")
+    let crop = @vision.whole_line_crop(image)
+    let (text, confidence, words) = self.read_region(image, crop)
+    if @vision.keep_recovered_region(text, confidence) {
+      return [{ text, bounds: crop.text_bounds(), confidence, words, }]
+    }
+  }
+  retried
 }
 
 ///|

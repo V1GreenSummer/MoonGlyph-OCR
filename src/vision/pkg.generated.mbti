@@ -110,6 +110,8 @@ pub fn text_crops_view(ArrayView[Float], width~ : Int32, height~ : Int32, image_
 
 pub fn text_regions(Array[Float], width~ : Int32, height~ : Int32, image_width~ : Int32, image_height~ : Int32) -> Array[@moonglyph-ocr.Box]
 
+pub fn whole_line_crop(@image.ImageData) -> TextCrop
+
 // Errors
 pub suberror DecodeLimitError {
   InvalidRasterSize(Int64, Int64)

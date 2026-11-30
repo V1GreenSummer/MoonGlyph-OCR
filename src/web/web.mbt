@@ -333,6 +333,12 @@ pub fn orientation_correction(sums : FloatBuffer) -> Int32 {
 }
 
 ///|
+#export_name("wholeLineCrop")
+pub fn whole_line_crop(page : @image.ImageData) -> @vision.TextCrop {
+  @vision.whole_line_crop(page)
+}
+
+///|
 #export_name("pageBounds")
 pub fn page_bounds(page : @image.ImageData) -> @ocr.Box {
   @ocr.Box::new(0, 0, page.width, page.height)

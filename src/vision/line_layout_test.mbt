@@ -11,3 +11,14 @@ test "cropped line suppresses overlapping boxes and preserves separate fragments
     ["first", "last"],
   )
 }
+
+///|
+test "whole line recovery uses the dimensions of the source image" {
+  let image : @image.ImageData = {
+    width: 4,
+    height: 2,
+    data: Bytes::make(32, b'\xff'),
+  }
+  let box = @vision.whole_line_crop(image).text_bounds()
+  assert_eq((box.left, box.top, box.right, box.bottom), (0, 0, 4, 2))
+}

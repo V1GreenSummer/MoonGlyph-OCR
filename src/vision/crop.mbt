@@ -36,6 +36,12 @@ fn axis_crop(bounds : @ocr.Box) -> TextCrop {
 }
 
 ///|
+/// Use the full source image when the caller already provided a single text line.
+pub fn whole_line_crop(image : @image.ImageData) -> TextCrop {
+  axis_crop(@ocr.Box::new(0, 0, image.width, image.height))
+}
+
+///|
 fn fit_crop(
   bounds : @ocr.Box,
   points : Array[Int32],

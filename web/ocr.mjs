@@ -338,6 +338,33 @@ export async function createOcr({
 
   const rectangle = ({ bounds: { left, top, right, bottom } }) => [left, top, right, bottom];
 
+  async function readCrop(page, crop, tableRequest) {
+    const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
+    const region = await runModel(runtime, rec, input,
+      ([batch, time, classes, ...extra], data) => {
+        if (batch !== 1 || extra.length || !Number.isInteger(time) ||
+            !Number.isInteger(classes) || time <= 0 || classes <= 0 ||
+            time * classes !== data.length) {
+          throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
+        }
+        const decoded = words || tableRequest
+          ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
+          : decoder === undefined
+          ? core.decodeRegion(crop, data, classes, labels)
+          : core.decodeRegionWith(crop, data, classes, decoder);
+        if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
+        return JSON.parse(decoded);
+      });
+    if (region) {
+      const bounds = core.textBounds?.(crop);
+      if (bounds) {
+        const [left, top, right, bottom] = bounds;
+        region.bounds = { left, top, right, bottom };
+      }
+    }
+    return region;
+  }
+
   async function recognizePage(page, tableRequest, limit, stripSize, recovering = false) {
     const crops = await detectPage(page, limit, stripSize);
     const anchorCount = anchorLayout ? core.cropCount(crops) : -1;
@@ -347,28 +374,8 @@ export async function createOcr({
     const regions = [];
     const slopes = [];
     for (const crop of core.orderCrops(crops, anchorCount)) {
-      const input = core.recognizerInputWithLimit(page, crop, recognizerLimit);
-      const region = await runModel(runtime, rec, input,
-        ([batch, time, classes, ...extra], data) => {
-          if (batch !== 1 || extra.length || !Number.isInteger(time) ||
-              !Number.isInteger(classes) || time <= 0 || classes <= 0 ||
-              time * classes !== data.length) {
-            throw new Error("Expected a CTC recognizer output with shape [1, time, classes]");
-          }
-          const decoded = words || tableRequest
-            ? core.decodeRegionWordsWithLimit(page, crop, data, classes, decoder, recognizerLimit)
-            : decoder === undefined
-            ? core.decodeRegion(crop, data, classes, labels)
-            : core.decodeRegionWith(crop, data, classes, decoder);
-          if (!decoded) throw new Error("Recognizer classes do not match the alphabet");
-          return JSON.parse(decoded);
-        });
+      const region = await readCrop(page, crop, tableRequest);
       if (region && (!recovering || core.keepRecoveredRegion(region.text, region.confidence))) {
-        const bounds = core.textBounds?.(crop);
-        if (bounds) {
-          const [left, top, right, bottom] = bounds;
-          region.bounds = { left, top, right, bottom };
-        }
         regions.push(region);
         if (sectionLayout || preset === "form") slopes.push(core.baselineSlope?.(crop) ?? 0);
       }
@@ -392,10 +399,15 @@ export async function createOcr({
   let pending = Promise.resolve();
   let closing;
   async function recognizePageWithRetry(page, tableRequest) {
-    const regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
-    if (recoverEmpty && regions.length === 0) {
-      const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
-      if (limit !== undefined) return recognizePage(page, tableRequest, limit, strip, true);
+    let regions = await recognizePage(page, tableRequest, detectorLimit, stripHeight);
+    if (!recoverEmpty || regions.length) return regions;
+    const [limit, strip] = core.emptyDetectionRetry(page, detectorLimit, stripHeight, tileSize);
+    if (limit !== undefined) {
+      regions = await recognizePage(page, tableRequest, limit, strip, true);
+    }
+    if (preset === "line" && !regions.length) {
+      const region = await readCrop(page, core.wholeLineCrop(page), false);
+      if (region && core.keepRecoveredRegion(region.text, region.confidence)) return [region];
     }
     return regions;
   }

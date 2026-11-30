@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
-const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf, mixedPdf] = process.argv;
+const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf, mixedPdf, lineFixtures] = process.argv;
 if (!expected) {
   throw new Error("Usage: smoke_release.mjs NODE_MODULES BROWSER|- WEB_BUNDLE IMAGE EXPECTED_TEXT");
 }
@@ -22,6 +22,11 @@ if (pdf) {
   }
 }
 if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
+if (lineFixtures) {
+  for (const name of ["empty-detector.onnx", "recovery-line.png", "recovery-blank.png"]) {
+    routes.set("/" + name, resolve(lineFixtures, name));
+  }
+}
 await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   const externalRequests = [];
   const origin = new URL(page.url()).origin;
@@ -55,6 +60,31 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.equal(await page.locator("#status").textContent(), "Recognition complete.");
     assert.ok((await page.locator("textarea").inputValue()).includes(expected));
     assert.ok(await page.locator(".preview span").count());
+  }
+  if (lineFixtures) {
+    const results = await page.evaluate(async () => {
+      const { createBrowserOcr } = await import("/browser.mjs");
+      const attempts = [];
+      for (const recoverEmpty of [false, true]) {
+        const engine = await createBrowserOcr({
+          preset: "line", detector: "/empty-detector.onnx", words: true, recoverEmpty,
+        });
+        try {
+          attempts.push(await engine.recognize("/recovery-line.png"));
+          if (recoverEmpty) attempts.push(await engine.recognize("/recovery-blank.png"));
+        } finally {
+          await engine.close();
+        }
+      }
+      return attempts;
+    });
+    const [withoutRecovery, recovered, blank] = results;
+    assert.deepEqual(withoutRecovery, []);
+    assert.deepEqual(blank, []);
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].text, expected);
+    assert.deepEqual(recovered[0].bounds, { left: 0, top: 0, right: 345, bottom: 58 });
+    assert.ok(recovered[0].words?.length > 0);
   }
   if (pdf) {
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));

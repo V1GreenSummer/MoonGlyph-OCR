@@ -73,6 +73,8 @@ import json
 import zlib
 from io import BytesIO
 from pathlib import Path
+import onnx
+from onnx import TensorProto, helper
 from PIL import Image, ImageDraw, ImageFont
 
 output = Path(sys.argv[1])
@@ -80,6 +82,21 @@ image = Image.new("RGB", (700, 180), "white")
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 54)
 ImageDraw.Draw(image).text((38, 56), "Open text 2026", font=font, fill="black")
 image.save(output / "smoke.png")
+line_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42)
+line = Image.new("RGB", (345, 58), "white")
+line.save(output / "recovery-blank.png")
+ImageDraw.Draw(line).text((8, 3), "Open text 2026", font=line_font, fill="black")
+line.save(output / "recovery-line.png")
+# A deterministic detector with no detections exercises the real recognizer fallback.
+det_input = helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, "height", "width"])
+det_output = helper.make_tensor_value_info("map", TensorProto.FLOAT, [1, 1, 32, 32])
+zero = helper.make_tensor("zeros", TensorProto.FLOAT, [1, 1, 32, 32], [0] * 1024)
+graph = helper.make_graph(
+    [helper.make_node("Constant", [], ["map"], value=zero)],
+    "empty_detector", [det_input], [det_output],
+)
+onnx.save(helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)], ir_version=8),
+          output / "empty-detector.onnx")
 small_print = Image.new("RGB", (2600, 2200), "white")
 small_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
 ImageDraw.Draw(small_print).text((545, 851), "Recovery check", font=small_font, fill="black")
@@ -210,6 +227,13 @@ PY
 "$native/moonglyph-ocr" "$output/smoke.png" | grep -F 'Open text 2026'
 "$native/moonglyph-ocr" "$output/small-print.png" --preset fast --json | grep -Fx '[]'
 "$native/moonglyph-ocr" "$output/small-print.png" --preset fast --recover-empty --json | grep -F 'Recovery check'
+check_line() {
+  "$native/ocr-bin" --model "$native/libonnxruntime.so" "$output/empty-detector.onnx" \
+    "$native/PP-OCRv6_rec_tiny.ort" "$@" --preset line --words --json
+}
+check_line "$output/recovery-line.png" | grep -Fx '[]'
+check_line "$output/recovery-line.png" --recover-empty | grep -F 'Open text 2026'
+check_line "$output/recovery-blank.png" --recover-empty | grep -Fx '[]'
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
@@ -481,7 +505,7 @@ assert any("Open text 2026" in region["text"] for region in third["regions"])
 PY
 node tools/smoke_release.mjs "$output/node_modules" "${MOONBIT_OCR_CHROMIUM:--}" \
   "$web" "$output/smoke.png" 'Open text 2026' "$output/oversize.gif" "$output/oversize.bin" \
-  "$output/image-only.pdf" "$output/mixed.pdf"
+  "$output/image-only.pdf" "$output/mixed.pdf" "$output"
 sh tools/build_browser_example.sh "$web" "$output/browser-client"
 MOONBIT_OCR_TEST_TABLE_MODEL="$table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$output/table.png" \
   MOONBIT_OCR_TEST_DENSE_TABLE="$output/dense-table.png" \
