@@ -15,7 +15,7 @@ cp -- "$libdir/ThirdPartyNotices.txt" "$output/ort-notices/onnxruntime-third-par
 node -e 'if (require(process.argv[1]).version !== "1.30.0") process.exit(1)' \
   "$output/node_modules/onnxruntime-web/package.json"
 
-moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-table-detector --with-picodet-table --with-small-recognizer
+moon run --target native --deny-warn tools/fetch_models.mbtx "$output/models" --with-table --with-table-detector --with-picodet-table --with-small-detector --with-small-recognizer
 cp -- "$output/models/PP-OCRv6_det_tiny.onnx" "$output/models/PP-OCRv6_rec_tiny.onnx" "$output/ort-input/"
 python -m onnxruntime.tools.convert_onnx_models_to_ort --optimization_style Fixed \
   --output_dir "$output/ort-weights" "$output/ort-input"
@@ -279,7 +279,15 @@ for path, width, height in zip(sys.argv[2:], [600, 600, 1200], [750, 750, 1500])
         b = region["bounds"]
         assert b["bottom"] - b["top"] > b["right"] - b["left"]
 PYVERIFY
+cp -- "$output/models/PP-OCRv6_det_small.onnx" "$output/PP-OCRv6_det_small.onnx"
 cp -- "$output/models/PP-OCRv6_rec_small.onnx" "$output/PP-OCRv6_rec_small.onnx"
+# The packaged command selects the custom detector through the public flag.
+"$native/moonglyph-ocr" "$output/smoke.png" --detector-model "$output/PP-OCRv6_det_small.onnx" |
+  grep -F 'Open text 2026'
+if "$native/moonglyph-ocr" "$output/smoke.png" --detector-model "$output/missing-detector.onnx" >/dev/null 2>&1; then
+  echo "OCR accepted a nonexistent detector override" >&2
+  exit 1
+fi
 "$native/moonglyph-ocr" "$output/smoke.png" --recognizer-model "$output/PP-OCRv6_rec_small.onnx" |
   grep -F 'Open text 2026'
 table_model=$output/slanet-plus-portable.onnx

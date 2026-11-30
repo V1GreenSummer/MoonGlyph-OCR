@@ -117,7 +117,7 @@ async fn main {
   let args = @env.args()
   guard args.get(1) is Some(directory) && directory != "" else {
     raise InvalidDestination(
-      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table] [--with-table-detector] [--with-picodet-table] [--with-small-recognizer] [--with-english-recognizer]",
+      "Usage: moon run --target native tools/fetch_models.mbtx DIRECTORY [--with-orientation] [--with-east-asian] [--with-table] [--with-table-detector] [--with-picodet-table] [--with-small-detector] [--with-small-recognizer] [--with-english-recognizer]",
     )
   }
   let mut orientation = false
@@ -125,6 +125,7 @@ async fn main {
   let mut table = false
   let mut table_detector = false
   let mut picodet_table = false
+  let mut small_detector = false
   let mut small_recognizer = false
   let mut english_recognizer = false
   for option in args[2:] {
@@ -134,6 +135,7 @@ async fn main {
       "--with-table" => table = true
       "--with-table-detector" => table_detector = true
       "--with-picodet-table" => picodet_table = true
+      "--with-small-detector" => small_detector = true
       "--with-small-recognizer" => small_recognizer = true
       "--with-english-recognizer" => english_recognizer = true
       _ => raise InvalidDestination("unknown model option: " + option)
@@ -184,6 +186,13 @@ async fn main {
       sha256: "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b",
       fallback: None,
     })
+  }
+  if small_detector {
+    assets.push(rapidocr_asset(
+      "PP-OCRv6_det_small.onnx",
+      "onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx",
+      "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+    ))
   }
   if small_recognizer {
     assets.push(rapidocr_asset(

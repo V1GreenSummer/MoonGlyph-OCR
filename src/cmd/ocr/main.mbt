@@ -11,6 +11,7 @@ priv enum ModelRequest {
 priv struct ModelOptions {
   request : ModelRequest
   preset : Preset?
+  detector_path : String?
   recognizer_path : String?
   alphabet_path : String?
   allowed_chars : String?
@@ -91,7 +92,7 @@ async fn main {
 }
 
 ///|
-let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --recognizer-model FILE, --allowed-chars CHARACTERS, --beam,\n                --recover-empty | --recover-sideways,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
+let usage = "Usage: ocr IMAGE.pbm [--json]\n       ocr --model RUNTIME DETECTOR RECOGNIZER [IMAGE|PDF|-] [--json|--png] [--output FILE]\n       ocr --model RUNTIME DETECTOR RECOGNIZER --batch PATHS.json\n\nNeural options: --preset fast|document|form|line, --alphabet-file FILE,\n                --detector-model FILE, --recognizer-model FILE,\n                --allowed-chars CHARACTERS, --beam,\n                --recover-empty | --recover-sideways,\n                --rotate 0|90|180|270 or --orientation-model FILE,\n                --words, -j/--json, -p/--png, -o/--output.\nUse --preset line with an image cropped to one text line.\nUse --table-model SLANET_PLUS.onnx for cell JSON. Select a PDF page with --table-page N.\nUse --table-region LEFT,TOP,RIGHT,BOTTOM to select a table in an image or rendered PDF page.\nUse --table-detector MODEL.onnx to find tables (PP-DocLayout-S or PicoDet_layout_1x_table).\nNeural input defaults to stdin. Batch writes JSON lines to stdout.\nPDF inputs use Poppler (pdfinfo and pdftoppm), with text or JSON output.\nUse --pdf-raster-long-edge PIXELS to set the page size (320–2400, default 2400).\nUse --prefer-pdf-text-layer to read text and bounds from eligible PDF pages.\nUse --invoice-fields to include structured Chinese invoice fields in JSON output."
 
 ///|
 fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError {
@@ -99,6 +100,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   let mut manifest = None
   let mut format = None
   let mut preset : Preset? = None
+  let mut detector_path = None
   let mut recognizer_path = None
   let mut output = None
   let mut alphabet_path = None
@@ -165,6 +167,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
         | "-o"
         | "--batch"
         | "--alphabet-file"
+        | "--detector-model"
         | "--recognizer-model"
         | "--table-model"
         | "--table-detector"
@@ -178,6 +181,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
             "--batch" if manifest is None => manifest = Some(value)
             "--alphabet-file" if alphabet_path is None =>
               alphabet_path = Some(value)
+            "--detector-model" if detector_path is None => detector_path = Some(value)
             "--recognizer-model" if recognizer_path is None =>
               recognizer_path = Some(value)
             "--table-model" if table_path is None => table_path = Some(value)
@@ -327,6 +331,7 @@ fn parse_model_args(options : ArrayView[String]) -> ModelOptions raise CliError 
   {
     request,
     preset,
+    detector_path,
     recognizer_path,
     alphabet_path,
     allowed_chars,
@@ -435,7 +440,7 @@ async fn run_model(
     }
     let engine = @neural.Engine::open(
       runtime_path=runtime,
-      detector_path=detector,
+      detector_path=options.detector_path.unwrap_or(detector),
       recognizer_path=options.recognizer_path.unwrap_or(recognizer),
       alphabet?,
       allowed_chars?=options.allowed_chars,
