@@ -39,6 +39,7 @@ done
 install -m 644 -- "$tools/../web/index.html" "$tools/../web/demo.mjs" "$bundle"
 if [ "$#" -eq 6 ]; then
   sh "$tools/stage_pdfjs.sh" "$6" "$bundle/pdfjs"
+  install -m 644 -- "$tools/../benchmarks/mobile_pdf.html" "$bundle/mobile_pdf.html"
   sed -i 's/<form>/<form data-pdf>/' "$bundle/index.html"
 fi
 install -m 644 -- "$2" "$bundle/models/PP-OCRv6_det_tiny.ort"

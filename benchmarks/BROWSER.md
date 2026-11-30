@@ -75,9 +75,11 @@ MOONBIT_OCR_WEB_MOONGLYPH_PRESET=form taskset -c 10,11 node benchmarks/web_image
 
 ### 物理设备复测
 
-将 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取。「Download JSON」导出本次运行的记录，包括设备、视口、构建、缓存工况、页数、预览大小和时间。
+带 PDF.js 的 v0.37.0 浏览器包自带 `mobile_pdf.html`。使用较早的版本时，把 [测试页](mobile_pdf.html) 放在解压后的浏览器包根目录，与 `browser.mjs` 同级。在与手机同一可信局域网的电脑上运行 `python3 -m http.server 8000 --bind <电脑的局域网地址> --directory <解压目录>`，然后在手机打开 `http://<电脑的局域网地址>:8000/mobile_pdf.html`。PDF 由手机本地读取。「Download JSON」导出本次运行的记录，包括设备、视口、构建、缓存工况、页数、预览大小和时间。
 
 同一设备和浏览器用同一份扫描 PDF 测三轮，每轮保持页面在前台，记录首轮的模型初始化用时，同时用三轮中位数汇总首页和整份 PDF 用时。比较两个构建时交替执行并记录构建标识，通过「Cache state」标记实际的缓存工况。仅在新浏览器配置首次打开时选择「First run in a fresh browser profile」，同一页面的后续运行选「Repeat in the same tab」。`long_tasks: null` 表示浏览器未提供该指标；`max_animation_frame_gap_ms` 可以在 Safari 上记录，用于查看识别期间动画帧的最大间隔。每轮都会重新创建 OCR 引擎。评测页用逐页回调记录耗时和 PNG 预览大小。
+
+发行验收在 320 像素宽的视口下检查文件选择和 PDF 预览，并从公开包中的评测页下载 JSON 记录。
 
 评测页可分别设置 OCR 页图和预览图的长边。固定 OCR 长边并调整预览长边，即可只比较预览尺寸带来的开销。复测 v0.4.0 时，预览使用 OCR 页图的尺寸。
 

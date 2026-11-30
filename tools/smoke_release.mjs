@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { withBrowser } from "../benchmarks/web_host.mjs";
 
 const [, , modulesPath, browser, bundlePath, image, expected, oversize, oversizedBytes, pdf, mixedPdf, lineFixtures] = process.argv;
@@ -19,7 +18,7 @@ for (const name of [
 }
 if (pdf) {
   routes.set("/sample.pdf", resolve(pdf));
-  routes.set("/mobile_pdf.html", fileURLToPath(new URL("../benchmarks/mobile_pdf.html", import.meta.url)));
+  routes.set("/mobile_pdf.html", join(bundle, "mobile_pdf.html"));
   for (const name of ["pdf.mjs", "pdf.worker.mjs"]) {
     routes.set("/pdfjs/" + name, join(bundle, "pdfjs", name));
   }
@@ -260,6 +259,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
     assert.equal(result.recovered, 0);
   }
   if (pdf) {
+    await page.setViewportSize({ width: 320, height: 568 });
     assert.ok((await input.getAttribute("accept")).includes("application/pdf"));
     await input.setInputFiles(resolve(pdf));
     await button.click();
