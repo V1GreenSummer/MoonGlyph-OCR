@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { withBrowser } from "../benchmarks/web_host.mjs";
+import { withBrowser } from "./web_host.mjs";
 
 const [, , modules, browser, site, image, expected, ...pdfs] = process.argv;
 if (!expected) {

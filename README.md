@@ -18,15 +18,15 @@ printf '%s\n' '["receipt.jpg","document.pdf"]' > paths.json
 
 - `--json` 输出每行的文字、像素坐标和置信度。`--words` 额外返回词框。行框和词框使用左闭右开、上闭下开的像素坐标。
 - 批处理按输入顺序输出 JSON Lines，每条记录包含路径以及 `regions`、`pages` 或 `error`。
-- 发行包默认使用 `document` 预设，适合多栏文档。扫描表单和票据可用 `--preset form`，按行读取并排字段，并分开间距明显的词组。`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。 [中文表单实测](benchmarks/RELEASE.md#中文表单阅读顺序)
-- `--recover-empty` 在首轮没有得到文字时重试。文档和表单预设也可从左右横置的图片恢复文字和原图词框。扫描件方向混杂时，可用 `--recover-sideways` 重试文字很少的页面。文档和表单的小图可在空结果时放大重试，坐标仍对应输入图。 [小图重试](benchmarks/RELEASE.md#空结果小图的放大重试) · [空结果重试实测](benchmarks/RELEASE.md#空结果重试)
-- 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。 [多语种模型](benchmarks/RELEASE.md#真实中日韩文档)
+- 发行包默认使用 `document` 预设，适合多栏文档。扫描表单和票据可用 `--preset form`，按行读取并排字段，并分开间距明显的词组。`--preset fast` 用于简单图像。可用 `--rotate 90` 校正图片方向。
+- `--recover-empty` 在首轮没有得到文字时重试。文档和表单预设也可从左右横置的图片恢复文字和原图词框。扫描件方向混杂时，可用 `--recover-sideways` 重试文字很少的页面。文档和表单的小图可在空结果时放大重试，坐标仍对应输入图。
+- 支持 PNG、JPEG、无损 WebP、GIF、BMP 和未压缩 TIFF。默认模型使用 PP-OCRv6 Tiny。使用完整 ONNX Runtime 时，可以通过模型下载工具的 `--with-east-asian` 选项获取日文、繁体中文和韩文权重。
 
-处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。遇到漏检可加 `--recover-empty`，手写行可选用 PP-OCRv6 Small 识别器。在 192 行英文确认样本上，Small 将字符错误率从默认 Tiny 的 19.69% 降至 13.02%。 [确认集与模型对照](benchmarks/DOCUMENTS.md#192-行英文确认集) · [权重获取](benchmarks/DOCUMENTS.md#可选-small-识别器) · [恢复与实测](benchmarks/DOCUMENTS.md#已裁单行的空结果恢复)
+处理已裁好的单行图像时，可用 `--preset line` 抑制重叠的检测框。遇到漏检可加 `--recover-empty`，手写行可通过 `--recognizer-model PP-OCRv6_rec_small.onnx` 选用 Small 识别器。
 
-识别整页手稿时可通过 `--detector-model PP-OCRv6_det_small.onnx` 选择 Small 检测器，检测输入上限和 Linux OCR 线程数也可按文档设置。 [50 页真实手稿评测与用法](benchmarks/DOCUMENTS.md#英文整页手稿)
+识别整页手稿时可通过 `--detector-model PP-OCRv6_det_small.onnx` 选择 Small 检测器，用 `--detector-limit` 设置检测输入的像素上限，用 `--ocr-threads` 指定 Linux 端的推理线程数。
 
-做中文票据录入时，可用 `./moonglyph-ocr --preset form --invoice-fields receipt.jpg` 一次获得 OCR 行和票据字段。图片结果的 `fields` 位于顶层，PDF 的每页各有自己的 `fields`。 [字段格式与实测](benchmarks/DOCUMENTS.md#中文票据字段) · [英文收据日期与总额](benchmarks/BROWSER.md#改进日期与总额候选)
+做中文票据录入时，可用 `./moonglyph-ocr --preset form --invoice-fields receipt.jpg` 一次获得 OCR 行和票据字段。图片结果的 `fields` 位于顶层，PDF 的每页各有自己的 `fields`。
 
 ### 识别 PDF
 
@@ -39,29 +39,35 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 带文字层的 PDF 和纯扫描件均可逐页识别。JSON 顶层为 `pages`，每页包含从 1 开始的 `page`、渲染尺寸 `width` 和 `height`，以及该页的 `regions`。文字框坐标对应渲染后的页面像素。纯文本以换页符分隔页面。单份 PDF 支持最多 100 页、64 MiB。
 
-用 `--pdf-raster-long-edge 1600` 可调整 PDF 的渲染尺寸，在处理开销与细节之间取舍。 [分辨率实测](benchmarks/DOCUMENTS.md#长边分辨率与处理开销)
+用 `--pdf-raster-long-edge 1600` 可调整 PDF 的渲染尺寸，在处理开销与细节之间取舍。
 
-从 v0.8.0 起，可用 `--prefer-pdf-text-layer --words` 优先读取 PDF 自带文字和词框。含图片的页面继续走 OCR。 [具体条件与混合 PDF 评测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+从 v0.8.0 起，可用 `--prefer-pdf-text-layer --words` 优先读取 PDF 自带文字和词框。含图片的页面继续走 OCR。
 
 ### 识别表格
 
-传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。 [模型获取与接入示例](benchmarks/DOCUMENTS.md#表格结构接口) · [官方 SLANet 权重与对照](benchmarks/DOCUMENTS.md#官方-slanet-权重)
+传入裁好的正向表格图片并指定 SLANet Plus 模型，即可得到行数、列数、单元格文字、坐标以及跨行跨列信息。
 
-从 v0.10.0 起，也可以传入整页图片和已知的表格区域。单元格坐标对应整页，应用可直接在原图上高亮单元格。 [命令行和网页组件示例](benchmarks/DOCUMENTS.md#识别整页中的指定表格)
+从[发行页](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases)下载表格模型后，在模型所在目录运行以下命令。
 
-从 v0.11.0 起，识别 PDF 中的表格时可传入原始 PDF、页码和可选的区域。结果包含该页的渲染尺寸与表格数据，应用可以把单元格坐标贴回页面。 [PDF 表格接入示例](benchmarks/DOCUMENTS.md#识别-pdf-里的指定表格)
+```sh
+./moonglyph-ocr table.png --preset form --table-model slanet-plus-portable.onnx
+```
 
-从 v0.12.0 起，加上 PP-DocLayout-S 检测器即可自动定位并识别图片或所选 PDF 页中的多张表格。应用可以直接获取每张表格的位置、行列和单元格文字。 [自动定位接入和实测](benchmarks/DOCUMENTS.md#自动定位同页多张表格)
+从 v0.10.0 起，也可以传入整页图片和已知的表格区域。单元格坐标对应整页，应用可直接在原图上高亮单元格。
 
-从 v0.13.0 起也可选用专门训练的 PicoDet_layout_1x_table。在 60 页确认样本中，完整找回所有表格且无误报的多表页从 8/20 增到 15/20。 [模型选择与评测](benchmarks/DOCUMENTS.md#两种检测器的真实页面复测)
+从 v0.11.0 起，识别 PDF 中的表格时可传入原始 PDF、页码和可选的区域。结果包含该页的渲染尺寸与表格数据，应用可以把单元格坐标贴回页面。
 
-从 v0.14.0 起，SLANet 用完结构输出额度时，可以沿行间空隙分段推理，再把对齐的单元格拼回整张表。 [密集表格复测](benchmarks/DOCUMENTS.md#密集表格的分段恢复)
+从 v0.12.0 起，加上 PP-DocLayout-S 检测器即可自动定位并识别图片或所选 PDF 页中的多张表格。应用可以直接获取每张表格的位置、行列和单元格文字。
 
-从 v0.15.0 起，密集表格可选用 `slanet-plus-long.onnx`。分段拼接未成功时，同一个模型可以将整表输出额度扩到 1,024 个位置再试一次。 [模型用法与 35 张大表实测](benchmarks/DOCUMENTS.md#长序列模型回退)
+从 v0.13.0 起也可选用专门训练的 PicoDet_layout_1x_table。
+
+从 v0.14.0 起，SLANet 用完结构输出额度时，可以沿行间空隙分段推理，再把对齐的单元格拼回整张表。
+
+从 v0.15.0 起，密集表格可选用 `slanet-plus-long.onnx`。分段拼接未成功时，同一个模型可以将整表输出额度扩到 1,024 个位置再试一次。
 
 ## 接入网页应用
 
-将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。 [静态资源压缩配置与实测](benchmarks/BROWSER.md#首次加载与-http-压缩)
+将浏览器资源托管在应用的静态目录，例如 `/ocr/`，保留资源的目录结构，并以 `application/wasm` 提供 WASM 文件。初始化一次引擎即可连续识别多份输入，组件卸载时调用 `close` 释放模型。
 
 要在本地试用，解压 `moonglyph-ocr-web.tar.gz`，在包目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:8000/`。选择图片或 PDF 后，页面会显示识别文字和原图词框。处理 PDF 时可以查看逐页进度并取消。 [下载浏览器发行包](https://github.com/V1GreenSummer/MoonGlyph-OCR/releases)
 
@@ -87,7 +93,7 @@ sh tools/build_browser_example.sh /path/to/extracted-moonglyph-web .assets/brows
 python3 -m http.server 8000 --bind 127.0.0.1 --directory .assets/browser-client
 ```
 
-要从中文票据中读取编号，再导入 `V1GreenSummer/moonglyph-ocr/invoice`，将识别后的行直接传给字段提取函数。处理 PDF 时传入对应页的 `page.regions`。编号以字符串返回，保留前导零。 [字段和评测](benchmarks/DOCUMENTS.md#中文票据字段)
+要从中文票据中读取编号，再导入 `V1GreenSummer/moonglyph-ocr/invoice`，将识别后的行直接传给字段提取函数。处理 PDF 时传入对应页的 `page.regions`。编号以字符串返回，保留前导零。
 
 ```moonbit
 fn invoice_number(regions : Array[@browser.Region]) -> String? {
@@ -95,9 +101,9 @@ fn invoice_number(regions : Array[@browser.Region]) -> String? {
 }
 ```
 
-调用 `@browser.extract_invoice_total(regions)` 可读取中文票据上的数字合计，例如 `Some("1234.50")`。 [金额接口与实测](benchmarks/DOCUMENTS.md#中文票据数字合计)
+调用 `@browser.extract_invoice_total(regions)` 可读取中文票据上的数字合计，例如 `Some("1234.50")`。
 
-调用 `@browser.extract_invoice_fields(regions)` 可一次取得已识别的票号、金额和日期。单独读取开票或收费日期时，可用 `@browser.extract_invoice_dates(regions)`。 [日期接口与实测](benchmarks/DOCUMENTS.md#中文票据日期)
+调用 `@browser.extract_invoice_fields(regions)` 可一次取得已识别的票号、金额和日期。单独读取开票或收费日期时，可用 `@browser.extract_invoice_dates(regions)`。
 
 ### JavaScript
 
@@ -117,9 +123,9 @@ await engine.close();
 
 `imageFile` 和 `pdfFile` 可以来自文件选择器，也可以传入字节或 URL。启用网页 PDF 功能时，同源部署同一版本的 PDF.js `pdf.mjs` 和 `pdf.worker.mjs`。仓库使用 `pdfjs-dist@6.5.438` 验证。 [PDF.js 文档](https://mozilla.github.io/pdf.js/examples/)
 
-识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。使用 `onPageError` 或 MoonBit 的 `on_page_error` 可以记录坏页并继续处理后续页。 [逐页错误处理](benchmarks/DOCUMENTS.md#逐页错误处理) · [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
+识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。使用 `onPageError` 或 MoonBit 的 `on_page_error` 可以记录坏页并继续处理后续页。
 
-给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。 [使用条件与混合 PDF 实测](benchmarks/DOCUMENTS.md#优先读取-pdf-文字层)
+给 `recognizePdf` 设置 `preferTextLayer: true`，或给 MoonBit 的 `recognize_pdf` 设置 `prefer_text_layer=true`，可优先从纯文字页提取文字与行框。扫描页和含图片的页面会运行 OCR。
 
 ## 源码构建
 
@@ -157,23 +163,7 @@ moon run --target native tools/build_web.mbtx \
 moon run --target native tools/fetch_models.mbtx .assets/web/models
 ```
 
-部署 `.assets/web` 后，通过 JavaScript 的 `detector` 和 `recognizer`，或 MoonBit 的 `detector_url` 和 `recognizer_url`，传入上述两份 `.onnx` 权重的 URL。使用随包提供 `.ort` 权重的浏览器发行包时，可直接使用默认模型路径。 [发行包构建与校验](.github/workflows/release-check.yml) · [本地打包说明](benchmarks/RELEASE.md#复跑)
-
-## 实测结果
-
-使用同一台 Linux x86-64 机器比较了 MoonGlyph OCR 的文档预设和 Ocrs 默认配置。这两套方案均使用各自的模型与推理运行时。
-
-| 指标 | MoonGlyph OCR | Ocrs |
-| --- | ---: | ---: |
-| 16 页英文文档的整页字符错误率 | 22.35% | 41.13% |
-| 5 页文档的 Linux 冷请求合计 | 3.16 秒 | 12.05 秒 |
-| 同批文档的 Chromium 冷请求合计 | 11.02 秒 | 25.73 秒 |
-
-冷请求包括模型加载和首次识别，合计值为逐页中位数之和。 [发行评测与复现命令](benchmarks/RELEASE.md) · [浏览器与票据实测](benchmarks/BROWSER.md) · [文档场景评测](benchmarks/DOCUMENTS.md)
-
-在同机 Chromium 的 37 页中英文对照中，MoonGlyph OCR v0.17.0 与 PaddleOCR.js 0.4.2 的热请求 P95 分别为 **4.31 秒和 5.64 秒**。两套浏览器构建实际加载的 OCR 资产分别为 **20.92 MiB 和 55.44 MiB**。 [浏览器对照口径与完整结果](benchmarks/BROWSER.md#与-paddleocrjs-的同机对照)
-
-在同机 Linux 单线程测试中，两边均使用 PP-OCRv6 Tiny 档位。6 张图逐图冷启动中位数之和，MoonGlyph OCR 为 **8.43 秒**，官方 PaddleOCR Python 为 **36.93 秒**。 [Python 对照配置与完整结果](benchmarks/RELEASE.md#与官方-paddleocr-python-的同机对照)
+部署 `.assets/web` 后，通过 JavaScript 的 `detector` 和 `recognizer`，或 MoonBit 的 `detector_url` 和 `recognizer_url`，传入上述两份 `.onnx` 权重的 URL。使用随包提供 `.ort` 权重的浏览器发行包时，可直接使用默认模型路径。 [发行包构建与校验](.github/workflows/release-check.yml)
 
 ## 许可证
 

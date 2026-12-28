@@ -39,7 +39,6 @@ done
 install -m 644 -- "$tools/../web/index.html" "$tools/../web/demo.mjs" "$bundle"
 if [ "$#" -eq 6 ]; then
   sh "$tools/stage_pdfjs.sh" "$6" "$bundle/pdfjs"
-  install -m 644 -- "$tools/../benchmarks/mobile_pdf.html" "$bundle/mobile_pdf.html"
   sed -i 's/<form>/<form data-pdf>/
     /<\/main>/i\
     <small><a href="./pdfjs/standard_fonts/source/index.html">Liberation Sans license and source</a></small>' "$bundle/index.html"

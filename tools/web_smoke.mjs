@@ -7,7 +7,7 @@ import { moonRoutes, withBrowser } from "./web_host.mjs";
 const [npmDir, chromium, detector, recognizer, png, jpeg, nativePng, nativeJpeg, bundle] =
   process.argv.slice(2);
 if (!nativeJpeg) {
-  throw new Error("Usage: node benchmarks/web_smoke.mjs NPM_DIR CHROMIUM DET REC PNG JPEG NATIVE_PNG_JSON NATIVE_JPEG_JSON [BUNDLE_DIR]");
+  throw new Error("Usage: node tools/web_smoke.mjs NPM_DIR CHROMIUM DET REC PNG JPEG NATIVE_PNG_JSON NATIVE_JPEG_JSON [BUNDLE_DIR]");
 }
 const root = fileURLToPath(new URL("../", import.meta.url));
 const modules = resolve(npmDir, "node_modules");
