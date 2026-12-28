@@ -79,6 +79,7 @@ form.addEventListener("submit", async (event) => {
       await active.recognizePdf(file, {
         pdfModuleUrl: "./pdfjs/pdf.mjs",
         pdfWorkerUrl: "./pdfjs/pdf.worker.mjs",
+        pdfOptions: { standardFontDataUrl: new URL("./pdfjs/standard_fonts/", document.baseURI).href },
         includePreview: true,
         previewLongEdge: 960,
         collectPages: false,

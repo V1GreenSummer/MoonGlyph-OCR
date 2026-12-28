@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "V1GreenSummer/moonglyph-ocr/metrics"
 
 import {
@@ -8,9 +8,9 @@ import {
 // Values
 pub fn character_edits(String, String) -> Int32
 
-pub fn compare_layout_order(ArrayView[@ocr.Box], ArrayView[@ocr.Box], ArrayView[@ocr.Box], first_compatible? : (Int32, Int32) -> Bool, second_compatible? : (Int32, Int32) -> Bool) -> LayoutComparison
+pub fn compare_layout_order(ArrayView[@moonglyph-ocr.Box], ArrayView[@moonglyph-ocr.Box], ArrayView[@moonglyph-ocr.Box], first_compatible? : (Int32, Int32) -> Bool, second_compatible? : (Int32, Int32) -> Bool) -> LayoutComparison
 
-pub fn score_layout(ArrayView[@ocr.Box], ArrayView[@ocr.Box], compatible? : (Int32, Int32) -> Bool) -> LayoutScore
+pub fn score_layout(ArrayView[@moonglyph-ocr.Box], ArrayView[@moonglyph-ocr.Box], compatible? : (Int32, Int32) -> Bool) -> LayoutScore
 
 pub fn word_bag_edits(ArrayView[String], ArrayView[String]) -> Int32
 

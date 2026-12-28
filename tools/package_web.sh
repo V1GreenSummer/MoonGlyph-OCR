@@ -40,7 +40,9 @@ install -m 644 -- "$tools/../web/index.html" "$tools/../web/demo.mjs" "$bundle"
 if [ "$#" -eq 6 ]; then
   sh "$tools/stage_pdfjs.sh" "$6" "$bundle/pdfjs"
   install -m 644 -- "$tools/../benchmarks/mobile_pdf.html" "$bundle/mobile_pdf.html"
-  sed -i 's/<form>/<form data-pdf>/' "$bundle/index.html"
+  sed -i 's/<form>/<form data-pdf>/
+    /<\/main>/i\
+    <small><a href="./pdfjs/standard_fonts/source/index.html">Liberation Sans license and source</a></small>' "$bundle/index.html"
 fi
 install -m 644 -- "$2" "$bundle/models/PP-OCRv6_det_tiny.ort"
 install -m 644 -- "$3" "$bundle/models/PP-OCRv6_rec_tiny.ort"
@@ -52,6 +54,8 @@ Choose an image or PDF, when available, and select Recognize.
 
 For SDK integration, import createBrowserOcr from browser.mjs.
 See demo.mjs and licenses/THIRD_PARTY.md.
+If PDF.js is included, keep pdfjs/standard_fonts/ intact and publicly
+accessible with the fonts. See its LICENSE_LIBERATION and source/README.txt.
 README
 chmod 644 -- "$bundle/README.txt"
 (cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 |

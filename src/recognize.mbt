@@ -1,7 +1,7 @@
 ///|
-pub struct Template {
-  priv label : String
-  priv pixels : Array[Bool]
+struct Template {
+  label : String
+  pixels : Array[Bool]
 }
 
 ///|

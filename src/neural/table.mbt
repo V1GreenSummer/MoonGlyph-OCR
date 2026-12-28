@@ -1,13 +1,13 @@
 ///|
 /// A reusable SLANet-family session for images that contain one table.
-pub struct TableEngine {
-  priv runtime : @raw.Runtime
-  priv session : @session.Session
-  priv input : String
-  priv outputs : Array[String]
-  priv alphabet : Array[String]
-  priv image_coordinates : Bool
-  priv sequence_limit : Int
+struct TableEngine {
+  runtime : @raw.Runtime
+  session : @session.Session
+  input : String
+  outputs : Array[String]
+  alphabet : Array[String]
+  image_coordinates : Bool
+  sequence_limit : Int
 }
 
 ///|

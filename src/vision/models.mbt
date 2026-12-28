@@ -143,10 +143,10 @@ pub fn decode_model_text_view(
 ///|
 /// Precompute allowed model classes from a Unicode character set. The CTC
 /// blank remains available. An explicitly empty set permits just the blank.
-pub struct CtcDecoder {
-  priv labels : Array[String]
-  priv candidates : Array[Int32]?
-  priv beam_search : Bool
+struct CtcDecoder {
+  labels : Array[String]
+  candidates : Array[Int32]?
+  beam_search : Bool
 }
 
 ///|

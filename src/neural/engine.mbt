@@ -10,30 +10,30 @@ pub impl Show for ModelError with fn output(self, logger) {
 }
 
 ///|
-struct Model {
+priv struct Model {
   handle : @session.Session
   input : String
   output : String
 }
 
 ///|
-pub struct Engine {
-  priv runtime : @raw.Runtime
-  priv detector : Model
-  priv recognizer : Model
-  priv decoder : @vision.CtcDecoder
-  priv centered_detector : Bool
-  priv anchor_layout : Bool
-  priv section_layout : Bool
-  priv row_layout : Bool
-  priv line_layout : Bool
-  priv rotation : @vision.PageRotation
-  priv orientation : Model?
-  priv words : Bool
-  priv recognizer_limit : Int32
-  priv strip_height : Int32?
-  priv recover_empty : Bool
-  priv recover_sideways : Bool
+struct Engine {
+  runtime : @raw.Runtime
+  detector : Model
+  recognizer : Model
+  decoder : @vision.CtcDecoder
+  centered_detector : Bool
+  anchor_layout : Bool
+  section_layout : Bool
+  row_layout : Bool
+  line_layout : Bool
+  rotation : @vision.PageRotation
+  orientation : Model?
+  words : Bool
+  recognizer_limit : Int32
+  strip_height : Int32?
+  recover_empty : Bool
+  recover_sideways : Bool
 }
 
 ///|

@@ -23,7 +23,12 @@ if (pdf) {
     routes.set("/pdfjs/" + name, join(bundle, "pdfjs", name));
   }
 }
-if (mixedPdf) routes.set("/mixed.pdf", resolve(mixedPdf));
+const fontPath = "/pdfjs/standard_fonts/LiberationSans-Regular.ttf";
+if (mixedPdf) {
+  routes.set("/mixed.pdf", resolve(mixedPdf));
+  routes.set(fontPath, join(bundle, fontPath));
+}
+let fontLoaded = false;
 if (pdf && lineFixtures) {
   for (const name of ["blank-page-check.pdf", "damaged-page.pdf"]) {
     routes.set("/" + name, resolve(lineFixtures, name));
@@ -381,6 +386,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
       const engine = await createBrowserOcr();
       const pdf = {
         pdfModuleUrl: "/pdfjs/pdf.mjs", pdfWorkerUrl: "/pdfjs/pdf.worker.mjs",
+        pdfOptions: { standardFontDataUrl: new URL("/pdfjs/standard_fonts/", location.href).href, useSystemFonts: false },
         rasterLongEdge: 1600, previewLongEdge: 640, preferTextLayer: true, includePreview: true,
       };
       let pixelRequests = 0;
@@ -418,6 +424,7 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
         await engine.close();
       }
     });
+    assert.ok(fontLoaded, "Helvetica fallback must load the packaged Liberation Sans font");
     assert.equal(hybrid.requests, 2);
     assert.deepEqual(hybrid.previews, [[1, 3, 640], [2, 3, 640], [3, 3, 640]]);
     assert.equal(hybrid.aborted, true);
@@ -473,5 +480,6 @@ await withBrowser(resolve(modulesPath), browser, routes, async (page) => {
   }
   assert.deepEqual(externalRequests, []);
 }, path => {
+  if (path === fontPath) fontLoaded = true;
   if (path === "/jpeg-decode.wasm") jpegDecoderLoaded = true;
 });

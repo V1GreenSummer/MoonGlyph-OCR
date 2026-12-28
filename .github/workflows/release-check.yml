@@ -18,14 +18,16 @@ jobs:
       - name: Install pinned toolchain
         run: |
           curl -fsSL -o "$RUNNER_TEMP/install-moon.sh" https://cli.moonbitlang.com/install/unix.sh
-          bash "$RUNNER_TEMP/install-moon.sh" '1.0.0-rc1+3c0520448'
+          bash "$RUNNER_TEMP/install-moon.sh" '1.0.0-rc3+59b6157b9'
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
           echo "MOON_HOME=$HOME/.moon" >> "$GITHUB_ENV"
       - name: Test all MoonBit targets
         run: |
           moon version --all | tee "$RUNNER_TEMP/moon-version.txt"
-          grep -F 'v1.0.0-rc1+3c0520448' "$RUNNER_TEMP/moon-version.txt"
+          grep -F 'v1.0.0-rc3+59b6157b9' "$RUNNER_TEMP/moon-version.txt"
           moon update
+          moon check --target native,wasm-gc,js --deny-warn
+          moon build --target native,wasm-gc,js --deny-warn
           moon test --target native --deny-warn
           moon test --target wasm-gc --deny-warn
           moon test --target js --deny-warn

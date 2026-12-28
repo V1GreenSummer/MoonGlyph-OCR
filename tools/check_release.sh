@@ -65,6 +65,25 @@ tar -xzf "$output/moonglyph-ocr-linux-x86_64.tar.gz" -C "$output/native-package"
 tar -xzf "$output/moonglyph-ocr-web.tar.gz" -C "$output/web-package"
 native=$output/native-package/moonglyph-ocr-linux-x86_64
 web=$output/web-package
+fonts=$web/pdfjs/standard_fonts
+cmp licenses/liberation/SHA256SUMS "$fonts/source/SHA256SUMS"
+cmp licenses/liberation/README.txt "$fonts/source/README.txt"
+cmp licenses/liberation/index.html "$fonts/source/index.html"
+(cd "$fonts" && sha256sum -c source/SHA256SUMS)
+# Only the four verified Liberation Sans files may be distributed.
+find "$web" "$native" \
+  \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.ttc' -o -iname '*.pfb' -o -iname '*.woff*' \) \
+  -print > "$output/fonts.list"
+while IFS= read -r font; do
+  if [ "$(dirname "$font")" != "$fonts" ] || [ -L "$font" ] ||
+     ! grep -Fqx "$(sha256sum "$font" | cut -d' ' -f1)  $(basename "$font")" licenses/liberation/SHA256SUMS; then
+    echo "Unexpected font in release archive: $font" >&2
+    exit 1
+  fi
+done < "$output/fonts.list"
+for notice in LICENSE cmaps/LICENSE iccs/LICENSE wasm/LICENSE_JBIG2 wasm/LICENSE_OPENJPEG wasm/LICENSE_QCMS wasm/LICENSE_QUICKJS; do
+  test -s "$web/pdfjs/$notice" || { echo "Missing PDF.js notice: $notice" >&2; exit 1; }
+done
 (cd "$native" && sha256sum -c SHA256SUMS)
 (cd "$web" && sha256sum -c SHA256SUMS)
 python - "$output" <<'PY'
@@ -637,9 +656,13 @@ MOONBIT_OCR_TEST_TABLE_MODEL="$long_table_model" MOONBIT_OCR_TEST_TABLE_IMAGE="$
   "$output/browser-client" "$output/smoke.png" 'Open text 2026'
 
 official_slanet="$output/models/SLANet-official.onnx"
-curl -fsSL --retry 2 --max-time 60 \
-  'https://huggingface.co/PaddlePaddle/SLANet_onnx/resolve/94c4873d01ee3409d47801c8eef299aee9831b71/inference.onnx' \
-  -o "$official_slanet"
+# Allow the same pinned model to be preloaded for offline release checks.
+if [ ! -f "$official_slanet" ]; then
+  curl -fsSL --retry 2 --max-time 60 \
+    'https://huggingface.co/PaddlePaddle/SLANet_onnx/resolve/94c4873d01ee3409d47801c8eef299aee9831b71/inference.onnx' \
+    -o "$official_slanet"
+fi
+echo "5947d77711173bb782817fcc77fcb88f445f483a8bbcbbfd1924cf799d39ef70  $official_slanet" | sha256sum -c -
 slanet_image_model="$output/models/SLANet-image-coordinates.onnx"
 python tools/prepare_table_model.py "$official_slanet" "$slanet_image_model"
 "$native/moonglyph-ocr" "$output/table.png" --preset form --table-model "$slanet_image_model" >"$output/slanet-official.json"

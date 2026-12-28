@@ -1,8 +1,8 @@
 ///|
-pub struct TableDetector {
-  priv runtime : @raw.Runtime
-  priv session : @session.Session
-  priv profile : @vision.TableDetectorProfile
+struct TableDetector {
+  runtime : @raw.Runtime
+  session : @session.Session
+  profile : @vision.TableDetectorProfile
 }
 
 ///|

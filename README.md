@@ -67,7 +67,7 @@ cat scanned.pdf | ./moonglyph-ocr --json
 
 ### MoonBit
 
-在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr@0.37.0`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr%400.37.0)
+使用已发布版本时，在应用目录运行 `moon add V1GreenSummer/moonglyph-ocr`。在调用方的 `moon.pkg` 中导入 `V1GreenSummer/moonglyph-ocr/browser`，并使用 JS 后端构建。开发源码时，可把应用和本仓库加入同一个 `moon.work`。 [Mooncakes](https://mooncakes.io/docs/V1GreenSummer/moonglyph-ocr)
 
 ```moonbit
 async fn read_image(engine : @browser.Engine, image : Bytes) -> Array[@browser.Region] {
@@ -113,6 +113,8 @@ const pages = await engine.recognizePdf(pdfFile, {
 await engine.close();
 ```
 
+带 PDF.js 的网页包保留 Liberation Sans 1.07.4 的四种字形样式。部署时请完整保留 `pdfjs/standard_fonts/`，确保用户可以下载其中的许可证及 `source/` 下的对应源码、补丁和[构建说明](licenses/liberation/README.txt)。打包时会从 Debian 获取并校验源码，也可用 `LIBERATION_SOURCE_DIR` 指定已下载的三个源码包文件所在目录。
+
 `imageFile` 和 `pdfFile` 可以来自文件选择器，也可以传入字节或 URL。启用网页 PDF 功能时，同源部署同一版本的 PDF.js `pdf.mjs` 和 `pdf.worker.mjs`。仓库使用 `pdfjs-dist@6.5.438` 验证。 [PDF.js 文档](https://mozilla.github.io/pdf.js/examples/)
 
 识别在独立 Worker 中运行，保留同目录的 `ocr-worker.mjs` 即可。PDF 可以用 `firstPage` 和 `lastPage` 选页，设置 `onPage` 获取单页结果，并通过 `AbortSignal` 取消。设置 `includePreview: true` 后，`onPage` 的第二个参数是页面预览 PNG。高亮文字时，以单页结果的 `width` 和 `height` 换算词框位置。使用 `onPageError` 或 MoonBit 的 `on_page_error` 可以记录坏页并继续处理后续页。 [逐页错误处理](benchmarks/DOCUMENTS.md#逐页错误处理) · [预览配置与评测](benchmarks/DOCUMENTS.md#pdf-预览开销)
@@ -121,7 +123,15 @@ await engine.close();
 
 ## 源码构建
 
-使用 MoonBit `1.0.0-rc1+3c0520448`。 [MoonBit 工具链](https://www.moonbitlang.com/download)
+使用 MoonBit `1.0.0-rc3+59b6157b9`。 [MoonBit 工具链](https://www.moonbitlang.com/download)
+
+在仓库根目录运行以下命令，分别检查、构建和测试三个目标平台。
+
+```sh
+moon check --target native,wasm-gc,js --deny-warn
+moon build --target native,wasm-gc,js --deny-warn
+moon test --target native,wasm-gc,js --deny-warn
+```
 
 ### Linux
 

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "V1GreenSummer/moonglyph-ocr/vision"
 
 import {
@@ -156,17 +156,13 @@ pub suberror TableDecodeError {
 pub impl Show for TableDecodeError
 
 // Types and methods
-pub struct CtcDecoder {
-  // private fields
-}
+type CtcDecoder
 pub fn CtcDecoder::decode(Self, ArrayView[Float], Int32) -> (String, Float)?
 pub fn CtcDecoder::decode_words(Self, ArrayView[Float], Int32, TextCrop, image? : @image.ImageData, width_limit? : Int32, rotation? : PageRotation) -> (String, Float, Array[LocatedWord])?
 pub fn CtcDecoder::label_count(Self) -> Int32
 pub fn CtcDecoder::new(Array[String], allowed_chars? : String, beam_search? : Bool) -> Self
 
-pub struct DetectionMosaic {
-  // private fields
-}
+type DetectionMosaic
 pub fn DetectionMosaic::add(Self, DetectionTile, Int32, Int32, ArrayView[Float]) -> Bool
 pub fn DetectionMosaic::crops(Self) -> Array[TextCrop]
 pub fn DetectionMosaic::new(Int32, Int32, Int32, allocate? : (Int32) -> FixedArray[Float]) -> Self

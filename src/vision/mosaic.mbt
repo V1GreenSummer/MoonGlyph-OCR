@@ -6,15 +6,15 @@ priv struct DetectionRow {
 
 ///|
 /// Assemble strip probabilities in page coordinates before extracting text.
-pub struct DetectionMosaic {
-  priv image_width : Int32
-  priv image_height : Int32
-  priv width : Int32
-  priv height : Int32
-  priv rows : FixedArray[DetectionRow?]
-  priv scratch : FixedArray[Float]
-  priv allocate : (Int32) -> FixedArray[Float]
-  priv mut next_row : Int32
+struct DetectionMosaic {
+  image_width : Int32
+  image_height : Int32
+  width : Int32
+  height : Int32
+  rows : FixedArray[DetectionRow?]
+  scratch : FixedArray[Float]
+  allocate : (Int32) -> FixedArray[Float]
+  mut next_row : Int32
 }
 
 ///|
